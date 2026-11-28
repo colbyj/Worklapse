@@ -9,7 +9,8 @@ v<Version>. The version is the <Version> in src/Worklapse.App/Worklapse.App.cspr
 Either OS's script may go first (release-linux.sh is Linux's): the first makes the release (the version must be above
 the latest), the second adds its files to it (the same version, from the same commit).
 
-Needs: vpk 1.2.0 (dotnet tool install -g vpk --version 1.2.0, the same version as the Velopack package), `az login`
+Needs: Visual Studio's C++ workload (the native library and the Native AOT compile link with it), vpk 1.2.0
+(dotnet tool install -g vpk --version 1.2.0, the same version as the Velopack package), `az login`
 with the Trusted Signing Certificate Profile Signer role, the .NET 8 runtime (for vpk's signing library), and a GitHub
 token that can write the repository's contents in WORKLAPSE_GITHUB_TOKEN.
 
@@ -147,8 +148,6 @@ $pack = @(
     '--packAuthors', 'Colby Johanson',
     '--channel', $channel,
     '--icon', (Join-Path $appFolder 'Assets\worklapse.ico'),
-    # vpk leaves out .pdb files by default; Worklapse's own give crash reports their line numbers. (?!) matches nothing.
-    '--exclude', '(?!)',
     '--outputDir', $releaseFolder
 )
 if (-not $Unsigned) { $pack += @('--azureTrustedSignFile', $signingFile) }
