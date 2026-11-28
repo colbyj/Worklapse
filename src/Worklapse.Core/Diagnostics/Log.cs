@@ -9,15 +9,20 @@ public sealed record CrashReport(DateTimeOffset At, string Message);
 /// <summary>
 /// Worklapse's log file: errors, and the few events that put them in context (start, quit). Nothing is written until
 /// the app calls <see cref="Start"/>, so tests and tools write nowhere. It lives beside the settings (WORKLAPSE_CONFIG_DIR
-/// moves it with them) and never leaves the computer.
+/// moves it with them) and never leaves the computer. The host and the window process write the same file; the window
+/// process's entries say so.
 /// </summary>
 public static class Log
 {
     /// <summary>Past this size the log starts over; the previous one is kept as <c>worklapse.old.log</c>.</summary>
     internal const long MaxBytes = 1024 * 1024;
 
+    /// <summary>How often a write is tried while the other Worklapse process has the file open.</summary>
+    private const int WriteAttempts = 5;
+
     private static readonly Lock Gate = new();
     private static string? _folder; // under Gate; null until started
+    private static string _process = " "; // under Gate: " [window] " in the window process
 
     public static string Folder => Path.Combine(SettingsStore.ConfigFolder, "Logs");
 
@@ -25,14 +30,19 @@ public static class Log
     private static string OldFilePath(string folder) => Path.Combine(folder, "worklapse.old.log");
     private static string CrashPath(string folder) => Path.Combine(folder, "crash.txt");
 
+    /// <summary>Starts the host's log.</summary>
     public static void Start(string version) => Start(version, Folder);
 
+    /// <summary>Starts the window process's log: the same file, each entry marked "[window]".</summary>
+    public static void StartInWindowProcess(string version) => Start(version, Folder, "window");
+
     /// <summary>Starts the log in a folder of its own (for tests).</summary>
-    internal static void Start(string version, string folder)
+    /// <param name="process">The kind of process, marking each entry; null for the host.</param>
+    internal static void Start(string version, string folder, string? process = null)
     {
         lock (Gate)
-            _folder = folder;
-        Info($"Worklapse {version} started ({RuntimeInformation.OSDescription}, .NET {Environment.Version})");
+            (_folder, _process) = (folder, process is null ? " " : $" [{process}] ");
+        Info($"Worklapse {version} started (process {Environment.ProcessId}; {RuntimeInformation.OSDescription}, .NET {Environment.Version})");
     }
 
     /// <summary>Stops writing (for tests).</summary>
@@ -86,13 +96,13 @@ public static class Log
 
     private static void Write(string level, string message, Exception? exception)
     {
-        var entry = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} {level,-5} {message}{Environment.NewLine}";
-        if (exception is not null)
-            entry += exception + Environment.NewLine;
         lock (Gate)
         {
             if (_folder is not { } folder)
                 return;
+            var entry = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} {level,-5}{_process}{message}{Environment.NewLine}";
+            if (exception is not null)
+                entry += exception + Environment.NewLine;
             TryWrite(() =>
             {
                 Directory.CreateDirectory(folder);
@@ -106,13 +116,23 @@ public static class Log
 
     private static void TryWrite(Action write)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            write();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // There's nowhere to say the log can't be written; errors still reach the windows where they have a place.
+            try
+            {
+                write();
+                return;
+            }
+            catch (IOException) when (attempt < WriteAttempts)
+            {
+                // The other Worklapse process (host or window) is writing to it this moment.
+                Thread.Sleep(10);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // There's nowhere to say the log can't be written; errors still reach the windows where they have a place.
+                return;
+            }
         }
     }
 }

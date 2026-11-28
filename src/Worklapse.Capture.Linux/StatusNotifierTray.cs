@@ -35,6 +35,7 @@ public sealed class StatusNotifierTray : IAppTray
     private readonly Lock _gate = new();
     private TrayBadge _badge = TrayBadge.None;
     private string _toolTip;
+    private string? _activationToken;
     private DBusConnection? _connection; // once connected and serving
     private bool _disposed;
 
@@ -104,6 +105,24 @@ public sealed class StatusNotifierTray : IAppTray
         _notifications.ShowAsync(title, text).ContinueWith(
             task => Log.Error("Couldn't show a desktop notification.", task.Exception!.GetBaseException()),
             TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    public string? TakeActivationToken()
+    {
+        lock (_gate)
+        {
+            var token = _activationToken;
+            _activationToken = null;
+            return token;
+        }
+    }
+
+    private void KeepActivationToken(string? token)
+    {
+        if (string.IsNullOrEmpty(token))
+            return;
+        lock (_gate)
+            _activationToken = token;
     }
 
     public void Dispose()
@@ -214,7 +233,11 @@ public sealed class StatusNotifierTray : IAppTray
         }
     }
 
-    private void OnNotificationClicked(object? sender, EventArgs e) => Run(_commands.Show);
+    private void OnNotificationClicked(object? sender, string? activationToken)
+    {
+        KeepActivationToken(activationToken);
+        Run(_commands.Show);
+    }
 
     /// <summary>Runs a command on the calling D-Bus thread; an exception from it is logged rather than lost there.</summary>
     private static void Run(Action command)
@@ -352,9 +375,13 @@ public sealed class StatusNotifierTray : IAppTray
                     Reply(context);
                     Run(tray._commands.Show);
                     return true;
-                // The menu is the dbusmenu; a middle click and scrolling do nothing. The activation token Plasma sends
-                // before Activate (Wayland's focus rules) isn't used so far.
-                case "ContextMenu" or "SecondaryActivate" or "Scroll" or "ProvideXdgActivationToken":
+                // Plasma sends it before Activate (Wayland's focus rules): the window Show opens may take the focus with it.
+                case "ProvideXdgActivationToken":
+                    tray.KeepActivationToken(request.GetBodyReader().ReadString());
+                    Reply(context);
+                    return true;
+                // The menu is the dbusmenu; a middle click and scrolling do nothing.
+                case "ContextMenu" or "SecondaryActivate" or "Scroll":
                     Reply(context);
                     return true;
                 default:

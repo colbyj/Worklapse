@@ -1,6 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Worklapse.App.Updates;
 using Worklapse.Core.Settings;
 using Worklapse.Core.Suggestions;
 
@@ -15,7 +14,7 @@ public enum MainView
 
 /// <summary>
 /// The main window: which view is shown, recording state, and the way to Settings. Views are made when first shown
-/// and live as long as the window; closing the window lets them go (the app keeps recording in the tray).
+/// and live as long as the window; closing the window lets them go (the host keeps recording in the tray).
 /// </summary>
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
@@ -25,7 +24,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _dayReviewIsFresh; // just made or moved to a day: showing it needs no refresh
 
     /// <param name="createDayReview">Makes Day review on a day, or on the latest day recorded (null).</param>
-    public MainViewModel(RecordingViewModel recording, AppUpdates updates, Func<DateOnly?, DayReviewViewModel> createDayReview,
+    public MainViewModel(RecordingViewModel recording, UpdatesViewModel updates, Func<DateOnly?, DayReviewViewModel> createDayReview,
         Func<Task> openSettings, Func<Task> showWelcome, Hints hints, SettingsStore settings, SuggestionEngine suggestionEngine, MainView first)
     {
         Recording = recording;
@@ -43,7 +42,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public RecordingViewModel Recording { get; }
 
-    public AppUpdates Updates { get; }
+    public UpdatesViewModel Updates { get; }
 
     /// <summary>Each view's tip, under its tool bar until closed.</summary>
     public Hints Hints { get; }

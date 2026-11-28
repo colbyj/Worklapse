@@ -28,4 +28,10 @@ public interface IAppTray : IDisposable
     void Update(TrayBadge badge, string toolTip, string pauseHeader);
 
     void Notify(string title, string text);
+
+    /// <summary>
+    /// The desktop's permission to take the focus that came with the last click (Wayland's XDG activation token, which
+    /// Plasma hands the tray before Activate), once: it's cleared. Null when none came, and always on Windows.
+    /// </summary>
+    string? TakeActivationToken();
 }

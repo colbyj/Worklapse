@@ -17,6 +17,7 @@ public sealed class DesktopNotifications : IDisposable
     private readonly string? _iconPath;
     private readonly Lazy<Task<DBusConnection>> _connection;
     private readonly ConcurrentDictionary<uint, bool> _shown = new(); // ids of ours; the signals reach every client
+    private readonly ConcurrentDictionary<uint, string> _tokens = new(); // the activation token sent before a click
 
     /// <param name="iconPath">A picture file shown with each notification; null for none.</param>
     public DesktopNotifications(string? iconPath)
@@ -25,8 +26,11 @@ public sealed class DesktopNotifications : IDisposable
         _connection = new Lazy<Task<DBusConnection>>(ConnectAsync);
     }
 
-    /// <summary>Raised on a D-Bus thread when one of these notifications is clicked.</summary>
-    public event EventHandler? Clicked;
+    /// <summary>
+    /// Raised on a D-Bus thread when one of these notifications is clicked, with the activation token the server sent
+    /// for the click (the focus may be taken with it), if it sent one.
+    /// </summary>
+    public event EventHandler<string?>? Clicked;
 
     public async Task ShowAsync(string summary, string body)
     {
@@ -67,8 +71,24 @@ public sealed class DesktopNotifications : IDisposable
                 },
                 (Notification<(uint Id, string Action)> notification) =>
                 {
-                    if (notification.HasValue && notification.Value.Action == DefaultAction && _shown.ContainsKey(notification.Value.Id))
-                        Clicked?.Invoke(this, EventArgs.Empty);
+                    if (!notification.HasValue || !_shown.ContainsKey(notification.Value.Id))
+                        return;
+                    _tokens.TryRemove(notification.Value.Id, out var token);
+                    if (notification.Value.Action == DefaultAction)
+                        Clicked?.Invoke(this, token);
+                },
+                synchronizationContext: null, ObserverFlags.None, state: null).ConfigureAwait(false);
+            // Sent just before ActionInvoked by servers that follow version 1.2 of the spec (Plasma does).
+            await connection.WatchSignalAsync(Service, ObjectPath, Service, "ActivationToken",
+                static (message, _) =>
+                {
+                    var reader = message.GetBodyReader();
+                    return (Id: reader.ReadUInt32(), Token: reader.ReadString());
+                },
+                (Notification<(uint Id, string Token)> notification) =>
+                {
+                    if (notification.HasValue && _shown.ContainsKey(notification.Value.Id))
+                        _tokens[notification.Value.Id] = notification.Value.Token;
                 },
                 synchronizationContext: null, ObserverFlags.None, state: null).ConfigureAwait(false);
             return connection;

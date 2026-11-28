@@ -10,7 +10,8 @@ namespace Worklapse.Capture.Windows;
 /// The Windows tray icon, through Shell_NotifyIcon (NOTIFYICON_VERSION_4), which also shows notifications (balloons,
 /// which Windows 10 and 11 show as toasts in the notification centre). It has a thread of its own with a hidden window
 /// and a message loop, so it works whether or not a UI toolkit runs in the process; the commands run on that thread.
-/// The menu is a native popup menu.
+/// The menu is a native popup menu. Its hidden window also hears that the session is ending, which a process with no other
+/// window would otherwise not be told before Windows ends it.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed unsafe partial class Win32Tray : IAppTray
@@ -23,6 +24,8 @@ public sealed unsafe partial class Win32Tray : IAppTray
     private const uint WmNull = 0x0000, WmApp = 0x8000;
     private const uint CallbackMessage = WmApp + 1, ApplyMessage = WmApp + 2, CloseMessage = WmApp + 3;
     private const int WmContextMenu = 0x007B, NinSelect = 0x0400, NinKeySelect = 0x0401, NinBalloonUserClick = 0x0405;
+    private const uint WmQueryEndSession = 0x0011, WmEndSession = 0x0016;
+    private const uint AsfwAny = unchecked((uint)-1);
 
     private const uint NimAdd = 0, NimModify = 1, NimDelete = 2, NimSetVersion = 4, NotifyIconVersion4 = 4;
     private const uint NifMessage = 0x01, NifIcon = 0x02, NifTip = 0x04, NifInfo = 0x10, NifShowTip = 0x80;
@@ -37,6 +40,7 @@ public sealed unsafe partial class Win32Tray : IAppTray
     private static Win32Tray? s_instance;
 
     private readonly TrayCommands _commands;
+    private readonly Action? _sessionEnding;
     private readonly Thread _thread;
     private readonly Lock _gate = new();
 
@@ -55,9 +59,14 @@ public sealed unsafe partial class Win32Tray : IAppTray
     private (TrayBadge Badge, string ToolTip) _shown;
     private bool _added;
 
-    public Win32Tray(TrayCommands commands)
+    /// <param name="sessionEnding">
+    /// Runs on the tray thread when Windows is signing out or shutting down, and the session ends once it returns: it
+    /// closes Worklapse down (without disposing the tray, whose thread it holds up).
+    /// </param>
+    public Win32Tray(TrayCommands commands, Action? sessionEnding = null)
     {
         _commands = commands;
+        _sessionEnding = sessionEnding;
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _thread = new Thread(() => Run(ready)) { IsBackground = true, Name = "Tray" };
         _thread.SetApartmentState(ApartmentState.STA);
@@ -83,6 +92,8 @@ public sealed unsafe partial class Win32Tray : IAppTray
             _notifications.Enqueue((title, text));
         PostMessage(_window, ApplyMessage, 0, 0);
     }
+
+    public string? TakeActivationToken() => null;
 
     public void Dispose()
     {
@@ -314,9 +325,14 @@ public sealed unsafe partial class Win32Tray : IAppTray
         buffer[length] = '\0';
     }
 
-    /// <summary>Runs a command on the tray thread; an exception from it is logged, as it can't unwind into Windows.</summary>
+    /// <summary>
+    /// Runs a command on the tray thread; an exception from it is logged, as it can't unwind into Windows. The click that
+    /// led to it lets this process bring a window to the front, until the next input; it passes that on to any process,
+    /// since the window it opens may be in the window process, started or told by the command.
+    /// </summary>
     private static void Run(Action command)
     {
+        AllowSetForegroundWindow(AsfwAny);
         try
         {
             command();
@@ -327,8 +343,10 @@ public sealed unsafe partial class Win32Tray : IAppTray
         }
     }
 
-    private bool OnMessage(uint message, IntPtr wParam, IntPtr lParam)
+    /// <param name="result">What the window procedure returns, when the message was handled.</param>
+    private bool OnMessage(uint message, IntPtr wParam, IntPtr lParam, out IntPtr result)
     {
+        result = IntPtr.Zero;
         if (message == _taskbarCreated)
         {
             AddIcon();
@@ -336,6 +354,12 @@ public sealed unsafe partial class Win32Tray : IAppTray
         }
         switch (message)
         {
+            case WmQueryEndSession:
+                result = 1; // the session may end
+                return true;
+            case WmEndSession when wParam != 0 && _sessionEnding is { } ending:
+                Run(ending);
+                return true;
             case ApplyMessage:
                 Apply();
                 return true;
@@ -363,8 +387,8 @@ public sealed unsafe partial class Win32Tray : IAppTray
     {
         try
         {
-            if (s_instance is { } tray && tray._window == window && tray.OnMessage(message, wParam, lParam))
-                return IntPtr.Zero;
+            if (s_instance is { } tray && tray._window == window && tray.OnMessage(message, wParam, lParam, out var result))
+                return result;
         }
         catch (Exception ex)
         {
@@ -497,6 +521,10 @@ public sealed unsafe partial class Win32Tray : IAppTray
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(IntPtr window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(uint processId);
 
     [LibraryImport("user32.dll")]
     private static partial int GetSystemMetrics(int index);

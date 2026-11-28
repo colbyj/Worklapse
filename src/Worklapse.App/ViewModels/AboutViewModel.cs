@@ -9,9 +9,9 @@ public sealed record ThirdPartyComponent(string Name, string License);
 /// Settings' About page: the version, whether an update is waiting, the license, and what Worklapse ships from others.
 /// The full texts are in LICENSE.txt and THIRD-PARTY-NOTICES.txt beside the executable.
 /// </summary>
-public sealed class AboutViewModel(AppUpdates updates)
+public sealed class AboutViewModel(UpdatesViewModel updates)
 {
-    public AppUpdates Updates { get; } = updates;
+    public UpdatesViewModel Updates { get; } = updates;
 
     public string VersionText => $"Version {AppUpdates.CurrentVersion}";
 

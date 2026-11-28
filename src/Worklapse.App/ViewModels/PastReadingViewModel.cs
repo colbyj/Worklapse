@@ -8,7 +8,7 @@ namespace Worklapse.App.ViewModels;
 
 /// <summary>
 /// Read Past Days' progress window: what's read of the time training learns from and of everything else, how long the
-/// rest may take, and the threads, changeable while it runs. Follows <see cref="BackgroundScreenReading"/>, which goes on
+/// rest may take, and the threads, changeable while it runs. Follows Read Past Days in the host (<see cref="IPastReading"/>), which goes on
 /// when the window closes.
 /// </summary>
 public sealed partial class PastReadingViewModel : ObservableObject, IDisposable
@@ -24,13 +24,13 @@ public sealed partial class PastReadingViewModel : ObservableObject, IDisposable
 
     private const string Done = "✓", Under = "▸", Waiting = "·";
 
-    private readonly BackgroundScreenReading _reading;
+    private readonly IPastReading _reading;
     private readonly DispatcherTimer _refresh;
     private readonly DispatcherTimer _settle;
     private readonly Queue<(DateTime At, int Done)> _samples = new(); // the speed is measured over these
     private bool _loading;
 
-    public PastReadingViewModel(BackgroundScreenReading reading)
+    public PastReadingViewModel(IPastReading reading)
     {
         _reading = reading;
         _loading = true;

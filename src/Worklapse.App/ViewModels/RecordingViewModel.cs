@@ -8,19 +8,23 @@ using Worklapse.Core.Settings;
 namespace Worklapse.App.ViewModels;
 
 /// <summary>
-/// Whether Worklapse is recording, for every view's status bar, the message bars under the tool bars, the rail's
-/// recording button and the tray icon. Recording state has to be obvious wherever the developer looks.
+/// Whether Worklapse is recording, for every view's status bar, the message bars under the tool bars and the rail's
+/// recording button. Recording state has to be obvious wherever the developer looks. The host owns the recorder and
+/// sends its state (<see cref="RecordingSnapshot"/>), which says it in the same words as the tray.
 /// </summary>
 public sealed partial class RecordingViewModel : ObservableObject
 {
-    private readonly Recorder _recorder;
     private readonly SettingsStore _settings;
+    private readonly Action<bool> _setPaused;
+    private RecordingSnapshot _snapshot;
 
-    public RecordingViewModel(Recorder recorder, SettingsStore settings)
+    /// <param name="setPaused">Asks the host to pause (true) or resume recording.</param>
+    public RecordingViewModel(RecordingSnapshot snapshot, SettingsStore settings, Action<bool> setPaused)
     {
-        _recorder = recorder;
         _settings = settings;
-        Update(recorder.Status);
+        _setPaused = setPaused;
+        _snapshot = snapshot;
+        Update(snapshot);
     }
 
     /// <summary>"Recording", "Paused", "Idle"… for the status bar.</summary>
@@ -67,65 +71,44 @@ public sealed partial class RecordingViewModel : ObservableObject
     public string PauseText => IsPaused ? "Resume Recording" : "Pause Recording";
     public string RailTip => IsPaused ? "Paused — click to resume" : HasError ? "Not recording — click to pause" : $"{StateText} — click to pause";
 
-    /// <summary>For the tray icon's tooltip.</summary>
-    public string TrayText => $"Worklapse — {StateText}";
-
-    public void Update(RecorderStatus status)
+    /// <summary>What the host says now (or, until it does, what a pause or resume asked for will make it).</summary>
+    public void Update(RecordingSnapshot snapshot)
     {
-        var settings = _settings.Current;
-        IsPaused = _recorder.IsPaused;
-        HasError = status.State == RecorderState.Error;
+        _snapshot = snapshot;
+        var status = snapshot.Status;
+        IsPaused = snapshot.IsPaused;
+        HasError = snapshot.HasError;
         ErrorText = status.Error ?? "Unknown error";
         PausedText = status.LastCapture is { } last
             ? $"Nothing has been captured since {last.LocalDateTime:t}."
             : "Nothing has been captured yet.";
-
-        (StateText, DotBrush, DetailText) = status.State switch
+        DeletedContentLeft = snapshot.DeletedContentLeft;
+        EncodingProblem = snapshot.EncodingProblem;
+        StateText = snapshot.StateText;
+        DetailText = snapshot.DetailText(_settings.Current);
+        DotBrush = snapshot.IsResuming ? AppBrushes.Inactive : status.State switch
         {
-            RecorderState.Starting => ("Starting", (IBrush)AppBrushes.Inactive, DescribeMode(settings)),
-            RecorderState.Recording => ("Recording", AppBrushes.Recording, DescribeMode(settings)),
-            RecorderState.Paused => ("Paused", AppBrushes.Paused, status.LastCapture is { } at ? $"since {at.LocalDateTime:t}" : ""),
-            RecorderState.Idle => ("Idle", AppBrushes.Inactive, $"no input for {settings.IdleMinutes}+ minutes"),
-            RecorderState.Locked => ("Screen locked", AppBrushes.Inactive, ""),
-            RecorderState.Excluded => ("Excluded", AppBrushes.Inactive, "an excluded app or site has the focus"),
-            RecorderState.Error => ("Not recording", AppBrushes.Error, ""),
-            _ => (status.State.ToString(), AppBrushes.Inactive, ""),
+            RecorderState.Recording => AppBrushes.Recording,
+            RecorderState.Paused => AppBrushes.Paused,
+            RecorderState.Error => AppBrushes.Error,
+            _ => AppBrushes.Inactive,
         };
         OnPropertyChanged(nameof(RailTip));
-        OnPropertyChanged(nameof(TrayText));
     }
 
-    /// <summary>Raised when the developer pauses or resumes recording.</summary>
-    public event Action? PauseToggled;
+    /// <summary>The settings changed: the words for the capture mode may have.</summary>
+    public void Refresh() => Update(_snapshot);
 
     [RelayCommand]
     private void TogglePause()
     {
-        _recorder.IsPaused = !_recorder.IsPaused;
-        IsPaused = _recorder.IsPaused;
-        PauseToggled?.Invoke();
-        if (!IsPaused)
+        var paused = !IsPaused;
+        _setPaused(paused);
+        // Shown at once; the host's word follows.
+        Update(_snapshot with
         {
-            // The recorder picks this up at its next tick; show that it's coming.
-            StateText = "Resuming";
-            DotBrush = AppBrushes.Inactive;
-            DetailText = "";
-        }
-        else
-        {
-            StateText = "Paused";
-            DotBrush = AppBrushes.Paused;
-        }
-        OnPropertyChanged(nameof(RailTip));
-        OnPropertyChanged(nameof(TrayText));
+            IsPaused = paused,
+            Status = paused ? _snapshot.Status with { State = RecorderState.Paused } : _snapshot.Status,
+        });
     }
-
-    private static string DescribeMode(WorklapseSettings settings) => settings.CaptureMode switch
-    {
-        CaptureMode.ActiveApplication => "Active application",
-        CaptureMode.PrimaryMonitor => "Primary monitor",
-        CaptureMode.SelectedMonitors => settings.SelectedMonitors.Count == 1 ? "1 selected monitor" : $"{settings.SelectedMonitors.Count} selected monitors",
-        CaptureMode.AllMonitors => "All monitors",
-        _ => settings.CaptureMode.ToString(),
-    };
 }

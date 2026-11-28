@@ -56,12 +56,12 @@ public static partial class WindowBackdrop
         if (_on)
         {
             window.TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-            RenderOptions.SetTextRenderingMode(window, TextRenderingMode.Antialias);
+            TextOptions.SetTextRenderingMode(window, TextRenderingMode.Antialias);
         }
         else
         {
             window.ClearValue(TopLevel.TransparencyLevelHintProperty);
-            RenderOptions.SetTextRenderingMode(window, TextRenderingMode.Unspecified);
+            TextOptions.SetTextRenderingMode(window, TextRenderingMode.Unspecified);
         }
         var frame = _on ? new Margins(-1) : new Margins(0);
         DwmExtendFrameIntoClientArea(handle, ref frame);

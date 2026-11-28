@@ -53,7 +53,7 @@ public class BackgroundScreenReadingTests
     }
 
     [Fact]
-    public void QuittingLeavesARunToGoOnNextTimeAndStoppingDoesnt()
+    public async Task QuittingLeavesARunToGoOnNextTimeAndStoppingDoesnt()
     {
         using var folder = new TempFolder();
         Record(folder.Path, 0, 10, 20);
@@ -64,10 +64,10 @@ public class BackgroundScreenReadingTests
         var reading = new BackgroundScreenReading(settings, reader);
         reading.Ended += (_, _) => Interlocked.Increment(ref ended);
         reading.Start();
-        Assert.True(reader.Entered.Wait(Patience));
-        var quitting = Task.Run(reading.Dispose);
+        Assert.True(reader.Entered.Wait(Patience, TestContext.Current.CancellationToken));
+        var quitting = Task.Run(reading.Dispose, TestContext.Current.CancellationToken);
         reader.Hold.Set();
-        Assert.True(quitting.Wait(Patience));
+        await quitting.WaitAsync(Patience, TestContext.Current.CancellationToken);
         Assert.True(settings.Current.PastReadingRunning);
         Assert.Equal(0, ended); // quitting isn't an end: it goes on next time
 
@@ -76,7 +76,7 @@ public class BackgroundScreenReadingTests
         using (reading = new BackgroundScreenReading(settings, reader)) // goes on
         {
             reading.Ended += (_, _) => Interlocked.Increment(ref ended);
-            Assert.True(reader.Entered.Wait(Patience));
+            Assert.True(reader.Entered.Wait(Patience, TestContext.Current.CancellationToken));
             reading.Stop();
             Assert.Equal(0, Volatile.Read(ref ended)); // its threads are still reading
             reader.Hold.Set();
@@ -95,7 +95,7 @@ public class BackgroundScreenReadingTests
         var reader = new FakeReader { Hold = new ManualResetEventSlim() };
         using var reading = new BackgroundScreenReading(settings, reader);
         reading.Start();
-        Assert.True(reader.Entered.Wait(Patience));
+        Assert.True(reader.Entered.Wait(Patience, TestContext.Current.CancellationToken));
 
         settings.Save(settings.Current with { ReadScreenText = false });
         reader.Hold.Set();

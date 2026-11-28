@@ -38,6 +38,7 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
 | When a day starts | Settings → General → Days: *Day starts at*, any minute 00:00–23:59 typed as a 24-hour time (`DayStart` in `settings.json`, default midnight). A day is named by the date it starts on, so with 04:00 the hours after midnight belong to the day before, and with 22:00 Monday 21:00 is Sunday's. Applies to every view at once (Day review, Overview, Timesheet, "today"); nothing stored changes, and notes and logged time stay with their date. Timelines measure from the date's midnight, so a late night runs past 24 h (12 AM, 1 AM …). `Core/History/LocalDay`; `HistoryStore` takes the day start. | Developer, 2026-10-20: works into the early hours and wants them in the day before; asked for any time, not whole hours. |
 | TimeSnapper history | Import it and play the old JPEGs back in place (referenced, not converted). | The goal is reviewing old days. |
 | Shared history across OSes | **Works without app changes** (2026-11-05): point each OS's `DataFolder` (each OS has its own `settings.json`) at the same folder on a drive both can mount, for example the Windows data folder on an NTFS drive that Linux mounts with ntfs3 (a BitLocker drive is unlocked with `cryptsetup` `bitlk`, which can go in `/etc/crypttab`). Only one OS runs at a time, so SQLite's locking is enough. Windows Fast Startup must be off, or Linux sees a half-closed NTFS volume. If the drive isn't mounted when recording starts, the data folder can't be created and recording fails. Still open: program names differ by OS (`firefox` / `firefox.exe`, see HANDOFF-LINUX), so marks and links made on one OS don't cover the other. | The developer dual-boots. |
+| Processes | **Two kinds of process from one executable** (built 2026-11-28; see *The host and the window process*): the **host** (a normal start: tray, recorder, encoder child, updates; never starts Avalonia) and the **window process** (`Worklapse --ui`), started by the host when a window is wanted and gone when its last window closes. | What the windows touch (code, Skia and font caches, GC space) stays resident in a long-lived process and no collection gives it back; an exit does. Measured on Linux: the tray-only host is ~90 MB resident instead of ~122 MB at start, and ~87–92 MB instead of ~160 MB after the window has been open. A window crash no longer stops recording. |
 | Onboarding | **Built 2026-11-24** after a pilot user was lost. A **welcome window** (`WelcomeWindow`) opens over the main window at the first start that isn't a login start (`WelcomeShown` in `settings.json`; existing installs see it once too) and from the rail's question mark: three pages, *Welcome* (what is recorded, that it stays local, the tray and the rail's pause button), *Choose what's recorded* (Settings' Recording tab itself, the shared `RecordingSettings` control, on its own `SettingsViewModel`; there's no Cancel, so closing the window applies it) and *How a day goes* (projects and links, Day review's select → Set Project / Mark for Deletion / Suggestions, Time Log and Timesheet, with Set Up Projects… opening Settings on Projects). Each view (Overview, Day review, Timesheet) has a **tip bar** under its tool bar (`HintBar`, `Hints`) until it's closed (`DismissedHints`); the welcome window's last page can bring them back. While the welcome window is open, Settings brings it to the front instead of opening (two dialogs would apply settings over each other). | Developer, 2026-11-24: both a welcome window and tips in each view; the Recording settings shown in the welcome window must not be a second copy (DRY). |
 
 ### Benchmarks behind these choices (4 monitors: 3440×1440, 2560×1600, 2×1920×1080)
@@ -160,7 +161,8 @@ native/
 src/
   Worklapse.Core/             settings, SQLite storage, recorder loop, platform interfaces, history reading,
                               TimeSnapper import (Import/), what a timelapse holds (Export/), the tray icon's interface,
-                              menu and pictures (Tray/; the pictures are .ico files drawn by tools/TrayIconRenderer)
+                              menu and pictures (Tray/; the pictures are .ico files drawn by tools/TrayIconRenderer),
+                              the host's loop, socket and protocol (Hosting/)
   Worklapse.TimeSnapperReader/ 32-bit .NET Framework 4.8 helper: reads TimeSnapper's Firebird database with TimeSnapper's
                               own engine and streams it to the import; copied next to Worklapse.exe
   Worklapse.Video/            native interop, IVF files, staging files, frame sink (video or images), batch encoder and
@@ -170,8 +172,9 @@ src/
   Worklapse.Capture.Linux/    KDE Plasma (Wayland): KWin screenshots over D-Bus, a KWin script for the screens and the
                               active window, idle from the Wayland compositor, lock from the screen saver service; the
                               tray icon (StatusNotifierTray, DBusMenu) and notifications (DesktopNotifications)
-  Worklapse.App/              Avalonia app: main window (rail; Overview, Day review, Timesheet), settings dialog; creates
-                              the tray icon
+  Worklapse.App/              the executable: Program picks the process; Host/ is the host (tray, recorder, updates; no
+                              Avalonia); App and the rest are the window process's Avalonia windows (main window with its
+                              rail: Overview, Day review, Timesheet; settings dialog)
 tools/TrayIconRenderer/       draws the tray icon's pictures (Avalonia and Skia, headless); run by hand, see Tray icon
 tests/Worklapse.Tests/        xUnit v3 tests (storage, recorder, staging, AV1 round trip, playback frames, history, reclaiming space, sites, monitor layouts, images, the tray)
 docs/PROJECT.md               this file
@@ -215,9 +218,130 @@ docs/HANDOFF-LINUX.md         the Linux port's brief: smoke testing and finishin
    (most tests, `FrameSink`'s default) the same jobs run on the encoder thread.
    Frames whose captures were deleted while it was staged are left out (a frame no `frames` row refers to by then
    counts as deleted, so every appended frame must get its `frames` row in the same transaction).
-   While the main window is closed, `App` runs its release pass (a compacting collection, then `NativeHeap.Trim`)
-   each time the encoder's queue drains (`BatchEncoder.Idle`); closing the window lets go of the trained suggestion
-   classifier first, so the pass the close runs collects it too.
+   The host runs its release pass (a compacting collection, then `NativeHeap.Trim`) each time the encoder's queue
+   drains (`BatchEncoder.Idle`), whether or not a window is open: the windows are in another process. (The pass that
+   closing the main window ran, and letting go of the trained suggestion classifier first, went with the split: the
+   window process exits instead.)
+
+### The host and the window process (built 2026-11-28)
+
+Worklapse runs as two kinds of process from the one executable, plus the encoder's (above). `Program.Main` picks:
+`--encode` is the encoder; `--ui` is the **window process**; anything else is the **host**, after the single-instance
+mutex. Only the window process starts Avalonia, so the host never maps Skia, HarfBuzz, fonts or X11 (checked in
+`/proc/<pid>/maps`), and what the windows touched goes back to the OS when their process exits.
+
+**Who owns what.**
+
+| Host (`Host/HostApp`, on its `CommandLoop`) | Window process (`App`, Avalonia's UI thread) |
+|---|---|
+| The recorder, the platform's services (KWin session, GDI, idle, lock, the desktop entry KWin checks), the frame sink and batch encoder (and so its encoder process), the recording state, encoding problems and deleted content left on disk, pause | Every window and view model: main window, Day review, Overview, Timesheet, Settings, welcome window, error window, exports, TimeSnapper import, Video Files |
+| The tray icon and notifications (*recording started*, *still running in the tray*) | The `SuggestionEngine` and its trained classifier |
+| Update checks, downloads and installs (`Updates/AppUpdates`) | Showing the update (`UpdatesViewModel`), *Update Now* |
+| Read Past Days (`BackgroundScreenReading`; it goes on with no window) | Its progress window, through `RemotePastReading` |
+| The single-instance mutex, the socket, `--autostart`, the release pass after encodes, the crash report at start | Writing the autostart entry or Run key when Settings applies (as before; same executable) |
+
+Both open the same database, as the recorder and the UI did before as separate connections: WAL, `busy_timeout`
+5 s, each connection used from one thread. Nothing caches what another process writes: the recorder reads exclusions
+from the database each tick, the views read at each load, the suggestion engine's stamps come from the database. Both
+read `settings.json`: whichever saves it tells the other (`SettingsStore.Saved` → `SettingsSaved`), which reads it
+again (`SettingsStore.Reload`, raising `Changed`); so the recorder follows Settings (interval, data folder, frame
+storage, pause when locked, all checked in the nested session) and the windows follow what the host saves (Read
+Past Days' state). The two could only overwrite each other if both saved within the same moment.
+
+**The socket.** A Unix domain socket (`Core/Hosting/HostEndpoint`): `$XDG_RUNTIME_DIR/Worklapse-<user>.sock` on Linux,
+`%TEMP%\Worklapse-<user>.sock` on Windows (AF_UNIX, Windows 10 1803+). With `WORKLAPSE_CONFIG_DIR` set, the socket and
+the mutex get a hash of that folder in their name, so a test run is a separate instance from the real one. The host
+listens only while it holds the mutex, replaces a socket file a crashed host left, and refuses to replace one a live
+host answers on.
+
+**The protocol** (`Core/Hosting/HostProtocol`, `HostMessages`): hand-written binary, no reflection. Each message is its
+length (4 bytes) and its body: a kind byte, then its fields in BinaryWriter's encoding. The client says `Hello`
+(protocol version, role: window or second start, pid); the host answers `Welcome` (version, pid, whether the desktop
+knows the primary monitor, whether the recording preview and Read Past Days are available). A version mismatch (an
+update replaced the file while the old host runs) ends the connection. Requests carry an id and get a reply with it
+(`HostClient.Request`); everything else is one-way.
+
+| Host → window process | Window process → host |
+|---|---|
+| `RecordingChanged`: the recorder's status, paused, encoding problem, deleted content left (`RecordingSnapshot`, whose words the tray uses too) | `SetPaused` (the rail's button; shown at once, confirmed by the host) |
+| `UpdatesChanged`: the version ready, or up to date | `UpdateNow`, `Quit` (Ctrl+Q) |
+| `PastReadingChanged`: state, progress (every second while running), problem, threads | `PastReadingCommand`: start, stop, threads |
+| `Show`: main window, Settings, or a start (main window and welcome) | `CapturesDeleted`: the encoder removes their video, and closes the segments being recorded if those were touched |
+| `ShowError`: heading, message, explanation | `SettingsSaved` (also host → window) |
+| `Quit`: close the windows and exit | `MainWindowClosed` (for *still running in the tray*), `Closing` (its last window closed) |
+| `MonitorsReply`, `ScreenReply` | `GetMonitors` (Settings' monitor list), `CapturePrimary` (the recording preview), `PreviewDone` |
+
+A second start sends only `Show` (with its activation token, if it has one).
+
+**Lifecycle.** The host's main thread runs a `CommandLoop` (a channel of actions with a `SynchronizationContext`, so
+`await` comes back to it); the tray's commands (on the tray's own threads), socket messages and the recorder's and
+encoder's events are posted to it. A normal start asks for the main window at once (and the welcome window until it has
+been seen); `--autostart` starts nothing but the host. The tray's *Show Worklapse* and *Settings…*, a second start,
+and an error to show start the window process if none runs, or send it `Show` if one does; what is asked before it has
+connected waits, and what is asked while it is exiting starts the next one once it has exited. It exits when its last
+window closes (Avalonia's `OnLastWindowClose`; after 30 s if nothing was ever shown), and when the host goes away.
+Quitting from either side quits both: the host tells the window process to quit, waits up to 10 s (then kills it),
+closes down, and exits. SIGTERM, SIGINT and SIGHUP are handled by both on Linux (logging out sends them to both). On
+Windows the tray's hidden window answers `WM_QUERYENDSESSION` and, on `WM_ENDSESSION`, waits on its thread while the
+host closes down (the host has no Avalonia window to hear it any more). Measured in the nested session: a window
+appears 1.1 s after the tray's click.
+
+**Single instance.** The mutex is user-wide on Linux (`NamedWaitHandleOptions.CurrentSessionOnly = false`): .NET's
+default is the process's session id, which differs between the desktop's autostart, its menu and a terminal, so two
+hosts could run before (found while testing this). A second start (not `--autostart`) connects as a launcher, sends
+`Show`, and exits (on Windows, after `AllowSetForegroundWindow(ASFW_ANY)`, since the user just started it). Before
+2026-11-28 a second start simply exited.
+
+**Focus.** Plasma sends `ProvideXdgActivationToken` before `Activate`, and the notification server an `ActivationToken`
+before a click; the tray keeps the token (`IAppTray.TakeActivationToken`) and the host passes it to a new window
+process as `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`, as it does its own start's token. Avalonia's X11 backend
+reads neither, so on Plasma the window takes the focus only as KWin's focus rules allow an XWayland window (in the
+nested session, which has no other windows, it was active). On Windows the tray calls `AllowSetForegroundWindow` on its
+thread before running any command.
+
+**Errors.** A window's exception on its UI thread is shown in its own `ErrorWindow`, as before. One on another thread
+ends only the window process: it leaves `crash.txt` as before, and the host, seeing it exit with an error, logs it and
+shows *Worklapse's window closed unexpectedly* (with *Recording isn't affected.*) in a new window process, unless the
+last such crash was less than a minute before. A window process that's killed or exits with an error is logged. The
+host's own crash is reported at the next start, as before, in a window process (alone, with `--autostart`). An
+unreadable `settings.json` is found by the host, which runs `Worklapse --ui settings-error` and waits: exit code 0
+means start from defaults (the file was set aside). Both processes write `Logs/worklapse.log`; the window process's
+entries are marked `[window]`, every start names its pid, and a write retries briefly while the other process has the
+file open.
+
+**Updates.** Velopack runs first in `Main` for every kind of process (the installer's hooks), but the window process
+turns its auto-apply off: only the host installs a downloaded update at start. `InstallAfterExit` runs after the host's
+loop has ended, once the window process has exited.
+
+**Memory** (Linux, the nested session below, single-file publishes of the same commit with and without the split,
+`--autostart`, all monitors at 1920×1080 every 2 s; two runs each, alternating; MB):
+
+| | One process (before) RSS / PSS | Host RSS / PSS | Window process RSS / PSS |
+|---|---|---|---|
+| 20 s after start, in the tray | 121–123 / 102–103 | 90 / 71–72 | — |
+| Main window open on the Overview, 12 s | 175–177 / 155–156 | 92 / 55 (pages shared with the window process count half) | 175 / 133 |
+| 12 s after the window closed | 159–162 / 139–141 | 92 / 73 | exited |
+| After an encode (pause), 35 s after the encoder process exited | 162–164 / 141–143 | 87 / 68 | — |
+
+Where the host's 92 MB went after the encode, against the one process's 165 MB: the executable's pages 42 (56), JIT code
+and the runtime's native libraries 13 (33), thread stacks 8 (16), malloc 9 (27), GC regions 0.3 (5.6), Skia, HarfBuzz
+and fonts none (6). These are minutes-old processes; the day-long growth in PLAN-TRAY-MEMORY.md came from the windows'
+code and GC space, which now leave with the window process.
+
+**Checked in a nested KWin session** (`kwin_wayland --virtual --xwayland` on a private D-Bus session, scratch
+`WORKLAPSE_CONFIG_DIR` and XDG folders; `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1` in that KWin only, since it doesn't
+otherwise trust the scratch desktop file): a start in the tray runs the host alone; the tray's `Activate` (called over
+that session's bus) starts the window process, with the token, and its window; pausing and resuming from the rail's
+button (pressed through AT-SPI: XTEST clicks don't reach XWayland's clients there) pauses the host, closes the segment
+and encodes it; closing the window (a KWin script) ends the window process; recording goes on throughout, also when
+the window process is killed; Settings from the tray shows the host's monitor list and preview, and its changes reach the
+recorder; a second start from another session opens the window; a window crash report is shown; tray Quit and SIGTERM
+with the window open end both cleanly (no `-wal` left).
+
+**Not tried:** anything on Windows (it builds): the socket under AF_UNIX on Windows, the tray's session-end handling,
+`AllowSetForegroundWindow`, the window process's start and focus there, the installer's hooks and an update installed
+after the host exits. On Linux: Read Past Days through the window (Windows-only OCR), *Update Now*, Ctrl+Q (keys can't be
+sent in the nested session), and focus on a real Plasma desktop.
 
 ### How plugging monitors in and out is handled
 
@@ -470,16 +594,18 @@ SQLite schema (version 12, migrations in `WorklapseDatabase`; the project tables
 ### Errors and the log
 
 `Core/Diagnostics/Log`: `Logs/worklapse.log` beside `settings.json` (so `WORKLAPSE_CONFIG_DIR` moves it too), started
-in `Program.Main`; nothing is written before that, so tests and tools write nowhere. Past 1 MB it starts over and
-keeps `worklapse.old.log`. Entries: start (version, OS, .NET), quit, errors with their stack traces.
+in `Program.Main` by the host and by the window process (whose entries are marked `[window]`); nothing is written
+before that, so tests and tools write nowhere. Past 1 MB it starts over and keeps `worklapse.old.log`. Entries: start
+(version, pid, OS, .NET), quit, errors with their stack traces.
 
 - **Another thread's exception** ends the process (.NET can't prevent that): `AppDomain.UnhandledException` logs it as
-  FATAL and leaves `crash.txt`; the next start shows *Worklapse closed unexpectedly* with its message and time
-  (`ErrorWindow`, with Open Log Folder). Unobserved task exceptions are logged.
-- **A UI-thread exception** (`Dispatcher.UIThread.UnhandledException`) is logged and shown in `ErrorWindow`, and
-  Worklapse carries on: recording doesn't depend on the windows. One that repeats while the window is open is logged
-  once. During startup (before the tray exists) it isn't caught, since a half-started app would run with no window
-  or tray icon; it ends the process and is reported at the next start.
+  FATAL and leaves `crash.txt`. The host's: the next start shows *Worklapse closed unexpectedly* with its message and
+  time (`ErrorWindow`, with Open Log Folder). The window process's: the host keeps recording and shows *Worklapse's
+  window closed unexpectedly* at once (see *The host and the window process*). Unobserved task exceptions are logged.
+- **A UI-thread exception** in the window process (`Dispatcher.UIThread.UnhandledException`) is logged and shown in
+  `ErrorWindow`, and Worklapse carries on: recording doesn't depend on the windows. One that repeats while the window is
+  open is logged once. During the window process's startup it isn't caught; it ends that process, and the host reports
+  it. An exception while the host starts (before its tray exists) ends the host, and the next start reports it.
 - **The recorder** logs each error once per distinct message (not every tick it lasts) and when it recovers.
 - **The batch encoder**'s thread can't die from an error any more: its database is opened in the constructor (a
   failure there reaches the recorder, which retries), an encode failure sets `EncodingProblem`, and an error outside
@@ -495,8 +621,10 @@ never starts Avalonia can have the tray; see *1b*). The menu is the same on both
 Resume Recording, Settings…, a separator, Quit Worklapse.
 
 - **Threads.** Each tray has a thread of its own (Windows) or works on its D-Bus connection's threads (Linux), and runs
-  `TrayCommands` there; `Update` and `Notify` may be called from any thread. The app hands each command to its own
-  thread: `App.CreateTray` wraps them in `Dispatcher.UIThread.Post`. A command that throws is logged.
+  `TrayCommands` there; `Update` and `Notify` may be called from any thread. The host hands each command to its loop
+  (`HostApp.CreateTray`), taking the click's activation token first (`TakeActivationToken`; Linux only). A command that
+  throws is logged. On Windows the tray lets any process come to the front before each command (the window opens in the
+  window process), and its hidden window tells the host the session is ending.
 - **Windows, `Capture.Windows/Win32Tray`**: Shell_NotifyIcon directly (NOTIFYICON_VERSION_4) on a hidden top-level
   window (top-level so it hears `TaskbarCreated` and adds the icon again when Explorer restarts or wasn't up yet), on a
   thread of its own with its own message loop; `Update` and `Notify` post to it. Notifications are balloons (`NIF_INFO`,
@@ -538,8 +666,8 @@ Startup apps switch (`Explorer\StartupApproved\Run`, first byte odd = off) count
 clears that switch. Linux: `~/.config/autostart/worklapse.desktop` (`Capture.Linux/AutostartEntry`, the menu entry's
 contents plus `--autostart`); `Hidden=true` or `X-GNOME-Autostart-enabled=false` counts as off. Not offered when
 running through the dotnet host (no executable to start). The entry names the executable that applied it, so applying
-from a debug build points login at that build. With `--autostart` the main window isn't opened; the *recording*
-notification says Worklapse is running (with *Record when Worklapse starts* off it starts silently, paused).
+from a debug build points login at that build. With `--autostart` only the host starts (no window process); the
+*recording* notification says Worklapse is running (with *Record when Worklapse starts* off it starts silently, paused).
 
 ### Releases and updates (Velopack, set up 2026-10-29 for Windows, 2026-11-05 for Linux)
 
@@ -576,13 +704,16 @@ only `fusermount3` (Ubuntu's `fuse3`), not `libfuse2`.
   `worklapse-kwin.desktop` naming this run's executable, rewritten each start. A run not from an AppImage deletes it.
   Tested on the developer's Plasma session 2026-11-05: screenshots record.
 - `Program.Main` runs `VelopackApp` before the single-instance mutex (the installer's hooks start Worklapse.exe while
-  it may be running). Uninstalling removes the Run key (`LoginStartup.Disable`). An update downloaded by a run that
-  ended without quitting (a crash, logging off) is applied by Velopack at the next start.
-- `App/Updates/AppUpdates`: an installed Worklapse looks at the GitHub releases (public repo, no token; 60 unauthenticated
-  requests an hour per IP) once at start, downloads a newer one, and then shows an icon on the main window's rail,
-  above the recording button, whose menu names the version and offers *Update Now*. Quitting installs it silently;
-  *Update Now* quits the usual way, then the updater installs it with its progress window and starts Worklapse again.
-  Failures are only logged. A build or publish folder never looks.
+  it may be running), in every kind of process. Uninstalling removes the Run key (`LoginStartup.Disable`). An update
+  downloaded by a run that ended without quitting (a crash, logging off) is applied by Velopack at the next start, but
+  never by the window process (`SetAutoApplyOnStartup(false)`), which runs while the host does.
+- `App/Updates/AppUpdates`, in the host: an installed Worklapse looks at the GitHub releases (public repo, no token; 60
+  unauthenticated requests an hour per IP) at start and every 4 hours, downloads a newer one, and the window process
+  then shows an icon on the main window's rail, above the recording button, whose menu names the version and offers
+  *Update Now* (`UpdatesViewModel`). Quitting installs it silently; *Update Now* asks the host to quit the usual way,
+  then the updater installs it with its progress window and starts Worklapse again. The host starts the updater only
+  after its loop has ended and the window process has exited. Failures are only logged. A build or publish folder never
+  looks.
 - Settings' **About** page (`AboutViewModel`): the version, the waiting update or "up to date" (after a check found
   nothing), the GPLv3 line, and the third-party components with their licenses, with links that open `LICENSE.txt`
   and `THIRD-PARTY-NOTICES.txt` (copied beside the executable in builds as well as publishes). Its component list
@@ -600,8 +731,9 @@ dotnet test tests/Worklapse.Tests
 dotnet run --project src/Worklapse.App
 ```
 
-Worklapse starts with its main window on the Overview and a tray icon; closing the window keeps it recording.
-Quit from the tray menu. Only one instance runs at a time.
+Worklapse starts with its main window on the Overview and a tray icon; closing the window keeps it recording (the
+window process exits, the host stays). Quit from the tray menu. Only one host runs at a time; starting Worklapse again
+opens the window. A window process can't be started by hand (the host only accepts the one it started).
 
 Testing without touching real data: set `WORKLAPSE_CONFIG_DIR` to a folder containing a `settings.json`
 whose `DataFolder` points somewhere disposable (copy the real data folder there to test Day review on real
@@ -711,8 +843,10 @@ Known gaps and caveats:
   a replug itself. Device names in a `settings.json` written before stable ids (`\\.\DISPLAY3`) no longer match
   any monitor; choose the monitors again. Stable ids change if a monitor moves to another port or GPU.
 - Small text can lag behind in the video (see Decisions).
-- Avalonia and .NET are the bulk of the remaining footprint while recording (~88 MB in all with software
-  rendering, measured shortly after start); see the recorder/UI split below.
+- Avalonia and .NET were the bulk of the footprint while recording (~88 MB in all on Windows with software rendering,
+  measured shortly after start). Since the split (2026-11-28) the host doesn't load Avalonia; on Linux it is ~90 MB
+  resident 20 s after start, against ~122 MB for one process (see *The host and the window process*). Not measured on
+  Windows.
 
 ---
 
@@ -1127,7 +1261,7 @@ Items 1 and 2 were handed off on 2026-10-16 (that HANDOFF.md is in git history);
    is still being encoded; remember window size and monitor choice; a frame-accurate time readout when
    dragging.
 5. **Everyday app behaviour (confirm each with the developer before building):** a second launch bringing up the
-   main window (see 1a). Done 2026-10-20: the log file, crash reports, *Start with Windows* (in the tray when started
+   main window (see 1a; built with the split, 2026-11-28). Done 2026-10-20: the log file, crash reports, *Start with Windows* (in the tray when started
    that way), *Record when Worklapse starts*, the tray badge and notifications.
 6. **Packaging:** a self-contained publish with the native DLL, and an installer or zip. Done 2026-10-21: the
    developer's FolderProfile (win-x64, self-contained, single file) works from Visual Studio and `dotnet publish`
@@ -1153,13 +1287,15 @@ Items 1 and 2 were handed off on 2026-10-16 (that HANDOFF.md is in git history);
    beside Worklapse.exe. The app icon is a placeholder, per the developer (its black frame nearly vanishes on a
    dark task bar); after changing it, run `tools/TrayIconRenderer` to draw the tray badges from it again.
 
-### 1b. Memory: split the recorder from the UI (proposed, not yet agreed)
+### 1b. Memory: split the recorder from the UI — built 2026-11-28 as one executable
 
-A small background recorder process (capture, staging, batch encoding, a Win32 tray icon; no Avalonia)
-with the Avalonia app started only for Day review and Settings. Estimated 60–80 MB while recording,
-plus the UI's ~100–150 MB only while a window is open; a UI crash would no longer stop recording. Native
-AOT for the recorder could save another 10–20 MB. The tray icons no longer use Avalonia on either platform (2026-11-28;
-see *Tray icon and notifications*), so the recorder process can have one.
+A host process (capture, staging, batch encoding through its encoder process, the tray; no Avalonia) with the
+Avalonia windows in a window process of the same executable, started when a window is wanted and gone with its last
+window; a window crash no longer stops recording. See *The host and the window process* for the design, the
+measurements and what was checked. The host is ~90 MB resident on Linux at start (one process: ~122 MB) and stays
+there after the window has been open (one process: ~160 MB); the "60–80 MB" estimated here was optimistic for Linux,
+where the runtime's own libraries and the executable's pages are most of what is left. Native AOT (in progress
+separately) should cut the host further.
 
 ### 2. Linux (Kubuntu first) — built 2026-10-19, needs a smoke test on Kubuntu
 

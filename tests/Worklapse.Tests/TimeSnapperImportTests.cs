@@ -50,7 +50,7 @@ public class TimeSnapperImportTests
         AssertShows(provider, day.Captures[0], 101, 57, seed: 1);
         AssertShows(provider, day.Captures[1], 64, 48, seed: 2);
         Assert.True(File.Exists(first) && File.Exists(second));
-        Assert.Empty(Directory.GetFileSystemEntries(data.Path).Where(p => Directory.Exists(p)));
+        Assert.DoesNotContain(Directory.GetFileSystemEntries(data.Path), p => Directory.Exists(p));
     }
 
     [Fact]

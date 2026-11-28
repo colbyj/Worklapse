@@ -101,4 +101,26 @@ public class SettingsTests
         Assert.Equal(1, settings.JpegQuality);
         Assert.Equal(100, settings.WebPQuality);
     }
+
+    [Fact]
+    public void AnotherProcesssSaveIsReadByReloadWhichOnlyRaisesChanged()
+    {
+        using var folder = new TempFolder();
+        var path = Path.Combine(folder.Path, "settings.json");
+        var host = new SettingsStore(path);
+        var window = new SettingsStore(path);
+        var (saved, changed) = (0, 0);
+        host.Saved += (_, _) => saved++;
+        host.Changed += (_, _) => changed++;
+
+        window.Save(window.Current with { IntervalSeconds = 30 });
+        Assert.Equal(10, host.Current.IntervalSeconds); // until told
+        host.Reload();
+
+        Assert.Equal(30, host.Current.IntervalSeconds);
+        Assert.Equal((0, 1), (saved, changed)); // a reload isn't passed back
+
+        host.Save(host.Current with { IdleMinutes = 7 });
+        Assert.Equal((1, 2), (saved, changed));
+    }
 }

@@ -15,13 +15,42 @@ public enum PastReadingState
 }
 
 /// <summary>
-/// Read Past Days, owned by the app rather than a window: <see cref="PastScreenReading"/> over the whole history, on the
+/// Read Past Days as its windows see it: <see cref="BackgroundScreenReading"/> in the host, or the window process's
+/// stand-in for it, which the host keeps up to date. <see cref="Changed"/> is raised on the thread the windows use.
+/// </summary>
+public interface IPastReading
+{
+    /// <summary>The state, threads or problem changed (progress doesn't raise it: read <see cref="Progress"/> as often as wanted).</summary>
+    event EventHandler? Changed;
+
+    PastReadingState State { get; }
+
+    /// <summary>How far the run got, counting what it read before a change of threads.</summary>
+    PastReadingProgress Progress { get; }
+
+    /// <summary>Why the run failed.</summary>
+    string? Problem { get; }
+
+    int Threads { get; }
+
+    /// <summary>Starts reading the whole history (what's left of it); nothing when it's running already or reading is off.</summary>
+    void Start();
+
+    /// <summary>Stops the run; what was read is kept.</summary>
+    void Stop();
+
+    /// <summary>Reads on this many threads from now on (and saves it); a run under way starts again with them.</summary>
+    void SetThreads(int threads);
+}
+
+/// <summary>
+/// Read Past Days, owned by the host process rather than a window: <see cref="PastScreenReading"/> over the whole history, on the
 /// threads asked for, until it's done or stopped; one that was running goes on when Worklapse starts again. Once one has
 /// finished, it catches up every few minutes, on one thread, the captures since that the recorder didn't get to read (it
 /// drops pictures when it falls behind). Reading turned off stops both. Thread-safe; <see cref="Changed"/> and the
-/// settings it saves go through the post it's given (to the UI thread, where the app's other saves are made).
+/// settings it saves go through the post it's given (to the host's loop, where its other saves are made).
 /// </summary>
-public sealed class BackgroundScreenReading : IDisposable
+public sealed class BackgroundScreenReading : IPastReading, IDisposable
 {
     /// <summary>How often catching up looks for captures the recorder didn't read.</summary>
     public static readonly TimeSpan DefaultCatchUpEvery = TimeSpan.FromMinutes(5);
@@ -203,7 +232,7 @@ public sealed class BackgroundScreenReading : IDisposable
         int threads, run;
         lock (_gate)
         {
-            (threads, run, _folder) = (threads: _threads, _run, settings.DataFolder);
+            (threads, run, _folder) = (_threads, _run, settings.DataFolder);
             _progress = default;
         }
         try

@@ -4,7 +4,6 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dapper;
-using Worklapse.App.Updates;
 using Worklapse.Core.Platform;
 using Worklapse.Core.Settings;
 using Worklapse.Core.Storage;
@@ -26,7 +25,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public const int QualityWarningThreshold = 48;
 
     private readonly SettingsStore _store;
-    private readonly BackgroundScreenReading? _pastReading;
+    private readonly IPastReading? _pastReading;
     private readonly Action? _showPastReading;
     private bool _loading;
     private IReadOnlyList<string> _unpluggedSelected = []; // selected monitors not attached now: kept as they are
@@ -39,8 +38,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// </param>
     /// <param name="pastReading">Read Past Days; null where the platform can't read screens.</param>
     /// <param name="showPastReading">Shows Read Past Days' progress window.</param>
-    public SettingsViewModel(SettingsStore store, IReadOnlyList<MonitorInfo> monitors, AppUpdates updates, PrimaryScreenSampler? sampler = null,
-        bool knowsPrimaryMonitor = true, BackgroundScreenReading? pastReading = null, Action? showPastReading = null)
+    public SettingsViewModel(SettingsStore store, IReadOnlyList<MonitorInfo> monitors, UpdatesViewModel updates, PrimaryScreenSampler? sampler = null,
+        bool knowsPrimaryMonitor = true, IPastReading? pastReading = null, Action? showPastReading = null)
     {
         _store = store;
         About = new AboutViewModel(updates);

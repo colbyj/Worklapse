@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Worklapse.Core.Imaging;
 using Worklapse.Core.Storage;
 using Worklapse.Video;
+using CapturedScreen = Worklapse.Core.Platform.CapturedScreen;
 using PixelRect = Worklapse.Core.Platform.PixelRect;
 
 namespace Worklapse.App.ViewModels;

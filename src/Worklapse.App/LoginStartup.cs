@@ -37,7 +37,7 @@ public static class LoginStartup
         if (OperatingSystem.IsWindows())
             EnableOnWindows();
         else if (OperatingSystem.IsLinux())
-            AutostartEntry.Enable(App.LinuxIconPath(), Argument);
+            AutostartEntry.Enable(AppFiles.LinuxIconPath(), Argument);
     }
 
     public static void Disable()

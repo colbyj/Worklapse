@@ -37,7 +37,14 @@ public sealed class SettingsStore
             ? overridden
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Worklapse");
 
+    /// <summary>The settings changed: saved here, or read again after another process saved them (<see cref="Reload"/>).</summary>
     public event EventHandler<WorklapseSettings>? Changed;
+
+    /// <summary>
+    /// This process saved the settings (not raised by <see cref="Reload"/>), so the other Worklapse process can be told to
+    /// read them again.
+    /// </summary>
+    public event EventHandler? Saved;
 
     public WorklapseSettings Current
     {
@@ -51,6 +58,16 @@ public sealed class SettingsStore
         var temp = _path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
         File.Move(temp, _path, overwrite: true);
+        lock (_gate) _current = settings;
+        Changed?.Invoke(this, settings);
+        Saved?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Reads the file again, after the other Worklapse process saved it, and raises <see cref="Changed"/>.</summary>
+    /// <exception cref="SettingsFileException">The file can't be used now.</exception>
+    public void Reload()
+    {
+        var settings = Load(_path);
         lock (_gate) _current = settings;
         Changed?.Invoke(this, settings);
     }
