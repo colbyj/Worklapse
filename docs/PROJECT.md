@@ -765,6 +765,12 @@ for the code:
   generators and the rest already avoid it).
 - **Globalization is invariant** in builds, tests and publishes alike (`InvariantGlobalization`): format dates and
   times with explicit patterns and `CultureInfo.InvariantCulture`, and compare names with `StringComparer.OrdinalIgnoreCase`.
+- **Avalonia 12.1.5 or later** (for Linux accessibility). In 12.1.4 the AT-SPI server, started after the first
+  window was shown, went on to add that window from a thread-pool thread; that fails (a thread check, logged only at
+  Debug level), so screen readers and AT-SPI tools saw no Worklapse window. The AOT build shows its window early enough
+  to hit it on every start; the JIT build, slower to start, had its server up first (not measured). Fixed upstream in 12.1.5 (Avalonia #22379).
+  Checked 2026-11-28 in a nested KWin session: the AOT window process is in the AT-SPI tree with its controls, and the
+  rail's pause button works through AT-SPI.
 
 The UI can be driven for screenshots with Windows UI Automation from PowerShell (find a button by name,
 invoke it, render the window with `PrintWindow`); icon-only buttons carry `AutomationProperties.Name`
@@ -871,7 +877,8 @@ Known gaps and caveats:
 - Small text can lag behind in the video (see Decisions).
 - Native AOT on Windows (2026-11-28): the win-x64 compile was checked on Linux (no warnings) but not linked or run. UI
   Automation (sites) and Windows OCR now go through source-generated COM and haven't run on Windows yet; nor has the
-  Velopack installer of an AOT build.
+  Velopack installer of an AOT build, nor a screen reader on the AOT build (Avalonia's own UI Automation provider, also
+  source-generated COM).
 - Invariant globalization: times are 24-hour only, and a time typed with the Canadian "a.m."/"p.m." no longer reads
   ("am"/"pm" do). The Settings and Day review calendars start weeks on Sunday (the invariant culture's), unlike the
   Overview's ISO weeks.

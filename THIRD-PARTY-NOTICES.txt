@@ -13,7 +13,7 @@ This software is based in part on the work of the Independent JPEG Group.
   .NET runtime 10.0.14               Worklapse.exe           MIT (and others, below)
   Microsoft.Win32.SystemEvents,
     System.IO.Hashing 10.0.13        Worklapse.exe           MIT (the .NET runtime's notices apply)
-  Avalonia 12.1.4                    Worklapse.exe           MIT
+  Avalonia 12.1.5                    Worklapse.exe           MIT
   ANGLE (Avalonia.Angle.Windows.Natives 2.1.27548.20260419)
                                      av_libglesv2.dll        BSD-3-Clause (Windows)
   SkiaSharp 3.119.4                  libSkiaSharp.dll        MIT (Skia and others, below)
@@ -1940,7 +1940,7 @@ You are solely responsible for determining the appropriateness of using and dist
 
 
 ================================================================================
-Avalonia 12.1.4 (https://github.com/AvaloniaUI/Avalonia)
+Avalonia 12.1.5 (https://github.com/AvaloniaUI/Avalonia)
 ================================================================================
 
 The MIT License (MIT)

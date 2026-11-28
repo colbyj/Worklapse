@@ -134,7 +134,7 @@ building.
 
 - The last session's harness: `<previous session scratchpad, on Windows>\shots\`.
   - It's a console project in `proj/` that references `src/Worklapse.App`, plus `Avalonia.Headless`, `Avalonia.Skia` and
-    `Avalonia.Desktop` 12.1.4. Beside it sit empty `Directory.Build.props` and `Directory.Packages.props`, and
+    `Avalonia.Desktop` 12.1.5. Beside it sit empty `Directory.Build.props` and `Directory.Packages.props`, and
     `ManagePackageVersionsCentrally=false`.
   - `Data.cs` builds a scratch October.
   - Build it with `dotnet build -o ../bin`, then run `bin/Shots.exe day|overview|timesheet [dark]` with the env var
