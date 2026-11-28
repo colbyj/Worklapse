@@ -37,25 +37,29 @@ internal static class Program
     {
         var isWindowProcess = args is [WindowProcess.Argument, ..];
 
-        // The installer and updater start Worklapse.exe to run their hooks, and Velopack exits once they're done; first,
-        // so they run even while another Worklapse holds the mutex. In the host it also installs an update downloaded by a
-        // run that ended without quitting; never in the window process, which runs while the host does. Uninstalling stops
-        // Worklapse starting at login (the Run key would name a deleted exe).
+        // The installer and updater start Worklapse.exe to run their hooks, and Velopack exits once they're done; before
+        // anything else runs, though after the mutex is tried, so they run even while another Worklapse holds it. In the
+        // first host it also installs an update downloaded by a run that ended without quitting; never in the window
+        // process or a second start, which run while a host does and would replace its files under it. Uninstalling
+        // stops Worklapse starting at login (the Run key would name a deleted exe).
         var velopack = VelopackApp.Build();
         if (OperatingSystem.IsWindows())
             velopack.OnBeforeUninstallFastCallback(_ => LoginStartup.Disable());
         if (isWindowProcess)
+        {
             velopack.SetAutoApplyOnStartup(false);
-        velopack.Run();
-
-        if (isWindowProcess)
+            velopack.Run();
             return RunWindows(args);
+        }
 
         // Two recorders would write the same database and video folders; only one host may run. A second start asks the
         // one running for its window instead. For the user's whole login on Linux: .NET's default is the process's
         // session id, which differs between processes started by the desktop's autostart, its menu and a terminal.
         var scope = new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = OperatingSystem.IsWindows() };
         using var instance = new Mutex(initiallyOwned: true, HostEndpoint.InstanceName, scope, out var isFirst);
+        if (!isFirst)
+            velopack.SetAutoApplyOnStartup(false);
+        velopack.Run();
         if (!isFirst)
             return args.Contains(LoginStartup.Argument) ? 1 : AskForWindow();
 
