@@ -1,8 +1,10 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Velopack;
 using Worklapse.App.Updates;
 using Worklapse.Core.Diagnostics;
 using Worklapse.Core.Settings;
+using Worklapse.Video;
 
 namespace Worklapse.App;
 
@@ -10,6 +12,17 @@ internal static class Program
 {
     [STAThread]
     public static int Main(string[] args)
+    {
+        // The batch encoder's own process (see BatchEncoder): before anything else, so it never loads the UI, takes the
+        // single-instance mutex or lets Velopack install an update.
+        if (args is [EncoderWorker.Argument])
+            return EncoderWorker.Run();
+        return RunApp(args);
+    }
+
+    // Not inlined, so the encoder process doesn't load the assemblies this refers to.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RunApp(string[] args)
     {
         // The installer and updater start Worklapse.exe to run their hooks, and Velopack exits once they're done; first,
         // so they run even while another Worklapse holds the mutex. It also installs an update downloaded by a run that

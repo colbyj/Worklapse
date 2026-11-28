@@ -22,7 +22,7 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
 | Idle | Stop capturing after N minutes without input (default 5) and while the screen is locked. When the limit is hit, the captures since the last input are re-marked as idle. | Idle time should be time without input, not time after the threshold. |
 | Video format | AV1 (libaom), one stream per monitor, 90-frame segments (15 min at 10 s), constant quantizer, default 40, adjustable 20–55 in Settings (warning from 48). | Measured: roughly 2.5× smaller than per-frame WebP or JPEG at the same readability. |
 | Recording as images | **Optional, video stays the default.** Settings → Recording: Video (AV1), JPEG images or WebP images, each format with its own quality slider over its full range (JPEG 1–100, default 15, TimeSnapper's; WebP 0–100, default 20, agreed 2026-10-18). A file per changed capture and monitor, `images/YYYY-MM-DD/HHmmss-m<monitor>.jpg/.webp`, which other programs can open. Each choice has a one-line trade-off under it, and a preview (as in TimeSnapper) shows the primary monitor's most detailed part as stored, at 1:1, with a running estimate of the space: while Settings is open the primary monitor is captured every interval and stored as the recorder would (`StorageEstimate`), for the chosen format only, and the average per capture is shown, so video's falls from its key frame as captures come in. Agreed 2026-10-17/18. AVIF was measured (2026-10-18: clearest text at WebP 20's size, ~0.3 s per 3440×1440 image, ~+110 MB while encoding) and left out as not different enough; AV2 has only its slow reference encoder so far; JPEG XL was worse at that size. | Asked for, like TimeSnapper. WebP was checked by eye: text clearer at 10 than JPEG at 15 (developer). Images take far more disk (see Benchmarks) and WebP more CPU than JPEG, but each is exact for its moment (no stale small text), deleting is deleting files, and playback needs no decoder. |
-| Encoding | **Batch encoding.** Captures are converted to I420 (YUV 4:2:0, 1.5 bytes per pixel) at capture time and go into a staging file per segment (XOR against the previous capture, Brotli-compressed); full segments are encoded one at a time on a low-priority thread. Staged segments left over by a crash or quit are encoded on the next start. | Four live libaom encoders used about 850 MB (their frame-buffer pool is fixed; options barely help). |
+| Encoding | **Batch encoding, in a process of its own.** Captures are converted to I420 (YUV 4:2:0, 1.5 bytes per pixel) at capture time and go into a staging file per segment (XOR against the previous capture, Brotli-compressed); full segments are encoded one at a time, at below-normal priority, by a child process (the same executable with `--encode`) that is started for each burst of segments and exits when the queue drains (built 2026-11-28; see How recording works). Staged segments left over by a crash or quit are encoded on the next start. libaom runs with 2 threads, `cpu-used` 6, and **intra block copy and global motion off** (`Av1Encoder.DefaultOptions`, 2026-11-28; this changes the bytes written for screen content, not the format or the quantizer). | Four live libaom encoders used about 850 MB (their frame-buffer pool is fixed; most options barely help). In the tray process an encode cost +230 MB at 3440×1440 and left memory behind; in the child it costs the tray process ~9 MB, all of libaom's memory goes back to the OS when the child exits, and a crash in libaom ends only the child. The two tools held 35% of the encoder's peak (the block hash for key frames of screen content) for no measurable gain in size or sharpness. Slower encoding was agreed as acceptable (developer, 2026-11-28), but nothing slower used less memory: fewer threads used more. |
 | Encoding modes | One mode only (no battery mode, no quick encode). | The developer's laptop is effectively always plugged in; simplest to build. |
 | Small-text accuracy | Accepted: at the default quantizer, small changes (a clock digit, a status label) can show the previous value for a while. The app/title log is exact regardless. A two-level fix exists (key frames q45, other frames q10) but costs 30–125 MB/hour during video playback, so it's not used. | Tracking relies on the log; the video is for context. |
 | Screen capture (Windows) | GDI BitBlt in 64-row strips into one small shared bitmap; each strip is hashed (XxHash3, for change detection) and converted straight into one shared I420 frame. No `CAPTUREBLT` (it makes the cursor flicker and isn't needed with DWM). | DirectX Desktop Duplication needed Direct3D devices that cost ~90 MB+ of driver memory on the hybrid-GPU laptop; strips and I420 cut pixel buffers from ~105 MB to ~28 MB. |
@@ -71,6 +71,46 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
   stays at ~2 MB, live managed data at ~18 MB (the sink's previous frame per monitor); the rest is ~70 MB of freed
   large-object space the GC keeps committed (each segment allocates a new frame-sized array for its staging writer
   and reader). An aggressive GC brings it to 89 MB. Reusing those arrays would cut it, if it ever matters.
+  (Since 2026-11-28 the reader's arrays and libaom are in the encoder process; see the next paragraph.)
+- Encoding one segment (2026-11-28, Linux, i7-14700HX): 90 frames staged as the recorder does from the frames in
+  `test-recording/` (52 and 67 distinct frames, played forwards then backwards to make 90), AV1 q40, `cpu-used` 6.
+  A scratch program per run (encoding alone in a fresh process, as the encoder process does), peak private memory
+  (`RssAnon`, sampled every 20 ms) and peak resident (`VmHWM`), 2 threads unless given:
+
+  | Settings | 1920×1080: time, private, resident, size | 3440×1440: time, private, resident, size |
+  |---|---|---|
+  | **Before** (libaom defaults) | 6.0 s, 160–165 MB, 199–204 MB, 334 KB | 17.9 s, 355 MB, 394 MB, 1647 KB |
+  | 1 thread | 9.7 s, 187 MB, 226 MB | 32.2 s, 271 MB¹ |
+  | 4 / 8 threads | 4.4 / 4.0 s, 170 / 172 MB | |
+  | `row-mt=0` | 9.8 s, 190 MB | 32.3 s, 271 MB¹ |
+  | `enable-intrabc=0` | 5.8 s, 114 MB, 154 MB, 334 KB (same bytes) | 17.1 s, 253 MB, 292 MB, 1642 KB |
+  | **`enable-intrabc=0`, `enable-global-motion=0` (chosen)** | 5.3 s, 104 MB, 144 MB, 335 KB | 16.1 s, 231 MB, 270 MB, 1639 KB |
+  | the chosen two and `sb-size=64` | | 17.2 s, 221 MB, 259 MB, 1644 KB |
+  | **Chosen, in `Worklapse --encode`** (single-file publish, the whole child) | 5.3 s, 101 MB, 136 MB | 16.0 s, 222 MB, 257 MB |
+  | Before, on 2 efficiency cores (`taskset`, 3.9 GHz) | 9.7 s, 166 MB | 29.2 s, 361 MB |
+  | Chosen, on 2 efficiency cores | 8.7 s, 106 MB | 25.8 s, 236 MB |
+  | Chosen, 1 thread on 1 efficiency core | | 54.3 s, 252 MB |
+
+  ¹ With `enable-intrabc=0`. One thread and `row-mt=0` give the same bytes (libaom's single-threaded path); 2, 4 and
+  8 threads give the same bytes as each other. No change of more than ±7 MB, at either size: `enable-tpl-model=0`,
+  `deltaq-mode=0`, `enable-restoration=0`, `enable-cdef=0`, `enable-warped-motion=0`, `enable-obmc=0`,
+  `enable-keyframe-filtering=0`, `reduced-reference-set=1`, `max-reference-frames=3` (17% larger at 3440×1440),
+  `tile-columns=1`, `min-partition-size=8` (same bytes; 16 was 17% larger), `enable-ref-frame-mvs=0`, and the .NET
+  GC's `GCgen0size` and `gcConcurrent`. `lag-in-frames` is 0 already (`av1.c`), and `row-mt` on.
+  Where the memory goes: intra block copy hashes every block position of a key frame that libaom detects as screen
+  content (~90 MB at 1920×1080, ~205 MB at 3440×1440, the peak; libaom used it on two of the four test monitors and
+  gained nothing measurable); global motion builds a pyramid of each frame (~20 MB at 3440×1440). What is left is
+  mostly the 16 reference-frame buffers, which fill up over the first frames whatever the options.
+  Quality, the four test monitors, before → chosen (PSNR over all planes, average / worst frame; size):
+  1920×1080 busy 46.25 / 34.20 → 46.26 / 34.21 dB, 334 → 335 KB; 1920×1080 quiet 55.50 / 53.87 → 55.52 / 53.84 dB,
+  186 → 186 KB; 3440×1440 45.67 / 42.70 → 45.66 / 42.82 dB, 1647 → 1639 KB; 2560×1600 (wallpaper; not detected as
+  screen content, 193 → 175 MB) 52.64 / 52.33 dB both, 159 KB both. Not checked by eye.
+  The recording process while a segment is encoded (a scratch recorder: `FrameSink` with 90 frames, then
+  `CloseAll`, private memory): in the process, 20 → peak 123 → 31 MB after at 1920×1080 and 26 → 255 → 60 MB at
+  3440×1440; with the encoder process, 20 → 23 → 23 MB and 26 → 35 → 35 MB. The child starts and exits in 0.03 s
+  (31 MB resident when idle).
+  A 15-minute segment of the largest monitor takes under a minute on one efficiency core, so a modest machine keeps
+  up with four monitors comfortably.
 - The developer's previous TimeSnapper archive: 415,736 captures (Dec 2025 – Oct 2026), 34.7 GB of JPEGs
   at ~85 KB each.
 - Reclaiming space (2026-10-16, copy of real data): deleting 00:12–00:18 from a 90-frame 3440×1440 segment
@@ -122,8 +162,8 @@ src/
                               TimeSnapper import (Import/), what a timelapse holds (Export/)
   Worklapse.TimeSnapperReader/ 32-bit .NET Framework 4.8 helper: reads TimeSnapper's Firebird database with TimeSnapper's
                               own engine and streams it to the import; copied next to Worklapse.exe
-  Worklapse.Video/            native interop, IVF files, staging files, frame sink (video or images), batch encoder,
-                              frame provider for playback, MP4 writer
+  Worklapse.Video/            native interop, IVF files, staging files, frame sink (video or images), batch encoder and
+                              its encoder process, frame provider for playback, MP4 writer
   Worklapse.Capture.Windows/  GDI screen capture, foreground window, browser site (UI Automation), idle time, lock detection
   Worklapse.Capture.Linux/    KDE Plasma (Wayland): KWin screenshots over D-Bus, a KWin script for the screens and the
                               active window, idle from the Wayland compositor, lock from the screen saver service
@@ -149,6 +189,25 @@ docs/HANDOFF-LINUX.md         the Linux port's brief: smoke testing and finishin
 4. writes the capture, its layout and frame references in one SQLite transaction.
 5. When a segment has 90 frames (or recording pauses), `BatchEncoder` encodes it to AV1 on its own thread,
    rewrites the frame offsets to point into the `.ivf` file, marks the segment encoded and deletes the staging file.
+   The encoding itself runs in a child process (`EncoderProcess`; `App.CreateSink` passes
+   `EncoderCommand.ThisExecutable()`: `Environment.ProcessPath` with `--encode`, or the dotnet host and the app's
+   assembly in a development run). `Program.Main` checks for `--encode` before Velopack, the single-instance mutex,
+   the log and Avalonia, and runs `EncoderWorker`: no window, no database, no log. The child is started for the first
+   job of a burst and told to exit (its input closed) when the queue drains, before `Idle` is raised; the segments
+   queued together go through one child, one after another. The parent keeps the database: for each segment it sends
+   an `EncodeJob` (the staging file, the `.ivf.tmp` to write, size, quantizer, and each staged record with whether it is
+   kept) over the child's standard input and reads back where each frame went (`EncoderProtocol`: hand-written binary,
+   a handshake with a protocol version first, then one response per job, the result or the error's message). The
+   parent then renames the `.tmp` and updates the database as before, so the video is the same bytes as an encode in
+   the process (a test checks this) and written the same atomic way. Rebuilding a segment after deletes decodes it
+   into its new staging file in the child too (`RestageJob`). A job that fails in the child is reported as before; a
+   child that crashes or is killed fails the segment the same way (`EncodingProblem`, `EncodingFailed`, the log, with
+   the end of its error output), its `.tmp` is deleted, the segment stays staged, and the next job starts a new child.
+   Disposing the encoder (quit, a change of data folder) kills a child that is encoding; the segment stays staged and
+   is encoded at the next start. A child whose input ends during a job (Worklapse crashed) stops at its next frame.
+   The child sets its own priority to below normal, and on Windows turns off the crash dialog (`SetErrorMode`); it is
+   started with `CreateNoWindow` and redirected standard streams, so no console appears. Without an `EncoderCommand`
+   (most tests, `FrameSink`'s default) the same jobs run on the encoder thread.
    Frames whose captures were deleted while it was staged are left out (a frame no `frames` row refers to by then
    counts as deleted, so every appended frame must get its `frames` row in the same transaction).
    While the main window is closed, `App` runs its release pass (a compacting collection, then `NativeHeap.Trim`)
@@ -420,6 +479,9 @@ keeps `worklapse.old.log`. Entries: start (version, OS, .NET), quit, errors with
 - **The batch encoder**'s thread can't die from an error any more: its database is opened in the constructor (a
   failure there reaches the recorder, which retries), an encode failure sets `EncodingProblem`, and an error outside
   a segment's rebuild (the database busy, say) is reported like deleted content left on disk and retried every minute.
+  Its encoder process writes no log: an error there comes back as the job's failure (an `EncoderProcessException`
+  whose logged text includes the child's stack trace), and a child that stops unexpectedly is logged with its exit
+  code and the end of its error output ("The encoder process stopped unexpectedly (exit code …): …").
 
 ### Tray icon and notifications
 

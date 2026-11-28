@@ -243,7 +243,8 @@ public partial class App : Application
     private FrameSink CreateSink(RecordingStore store)
     {
         var settings = _settings!;
-        var sink = new FrameSink(store, () => settings.Current.FrameStorage());
+        // Encoded in a process of its own, which exits after each burst, so libaom's memory doesn't stay with the tray.
+        var sink = new FrameSink(store, () => settings.Current.FrameStorage(), EncoderCommand.ThisExecutable());
         var encoder = sink.Encoder;
         // Reads the encoder's current state rather than taking it from the event, so subscribing after the
         // encoder has started (it begins working in its constructor) loses nothing.

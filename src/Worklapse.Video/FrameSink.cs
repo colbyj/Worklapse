@@ -35,12 +35,13 @@ public sealed class FrameSink : IFrameSink
     private readonly List<(string Path, string? Final)> _filesUncommitted = [];
 
     /// <param name="storage">How new frames are stored: format and quality (AV1 quantizer, or image quality).</param>
-    public FrameSink(RecordingStore store, Func<(FrameFormat Format, int Quality)> storage)
+    /// <param name="encoderProcess">How to start the process video is encoded in; null encodes in this one.</param>
+    public FrameSink(RecordingStore store, Func<(FrameFormat Format, int Quality)> storage, EncoderCommand? encoderProcess = null)
     {
         _store = store;
         _storage = storage;
         FinishInterruptedImages(store.Database);
-        Encoder = new BatchEncoder(store.Database.DataFolder);
+        Encoder = new BatchEncoder(store.Database.DataFolder, encoderProcess);
     }
 
     public BatchEncoder Encoder { get; }

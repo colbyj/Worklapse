@@ -133,6 +133,8 @@ buffers from being allocated. That is step 4 below, which is optional.
   churn; `FramePool` (`DecodedFrame.cs`, line 62) is the pattern, and `FrameProvider`'s reader keeps its buffer for the
   cursor's life and copies frames out, as now. It recovers the same bytes as step 2 and doesn't remove the need for the
   pass, since other garbage builds up too.
+  *2026-11-28:* the reader's buffers and `SpaceReclaimer`'s are now allocated in the encoder process (PROJECT.md, *How
+  recording works*), which exits after each burst; only the writer's are left in the tray process.
 - **Splitting the recorder from the UI (PROJECT.md *1b*).** The numbers for it: with steps 1 and 2, an 11-hour-old
   process sits at about 410 MB instead of 528–589 MB. What is left over a day is the 95 MB or so of code read from
   disk, the GC's live data, and the runtime's own 57 MB of native libraries, which a recorder-only process keeps too.
