@@ -5,7 +5,6 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Worklapse.App.Theming;
-using Worklapse.App.Tray;
 using Worklapse.App.Updates;
 using Worklapse.App.ViewModels;
 using Worklapse.App.Views;
@@ -18,6 +17,7 @@ using Worklapse.Core.Recording;
 using Worklapse.Core.Settings;
 using Worklapse.Core.Storage;
 using Worklapse.Core.Suggestions;
+using Worklapse.Core.Tray;
 using Worklapse.Video;
 
 namespace Worklapse.App;
@@ -292,17 +292,22 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// The tray icon, which has a thread of its own (or a D-Bus connection's): its commands are run on the UI thread from
+    /// here. None on other operating systems.
+    /// </summary>
     private void CreateTray()
     {
+        static Action OnUiThread(Action action) => () => Dispatcher.UIThread.Post(action);
         var commands = new TrayCommands(
-            Show: () => ShowMainWindow(),
-            TogglePause: () => _recording!.TogglePauseCommand.Execute(null),
-            Settings: () => _ = ShowSettingsAsync(),
-            Quit: () => _ = QuitAsync());
-        _tray = OperatingSystem.IsWindows()
-            ? new Win32Tray(commands)
-            : new AvaloniaTray(this, commands, OperatingSystem.IsLinux() ? new DesktopNotifications(LinuxIconPath()) : null);
-        _tray.Activated += (_, _) => ShowMainWindow();
+            Show: OnUiThread(() => ShowMainWindow()),
+            TogglePause: OnUiThread(() => _recording!.TogglePauseCommand.Execute(null)),
+            Settings: OnUiThread(() => _ = ShowSettingsAsync()),
+            Quit: OnUiThread(() => _ = QuitAsync()));
+        if (OperatingSystem.IsWindows())
+            _tray = new Win32Tray(commands);
+        else if (OperatingSystem.IsLinux())
+            _tray = new StatusNotifierTray(commands, new DesktopNotifications(LinuxIconPath()));
         UpdateTray();
     }
 

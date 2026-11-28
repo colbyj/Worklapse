@@ -159,16 +159,21 @@ native/
                               native/win-x64/worklapse_native.dll (Windows), native/linux-x64/worklapse_native.so (Linux)
 src/
   Worklapse.Core/             settings, SQLite storage, recorder loop, platform interfaces, history reading,
-                              TimeSnapper import (Import/), what a timelapse holds (Export/)
+                              TimeSnapper import (Import/), what a timelapse holds (Export/), the tray icon's interface,
+                              menu and pictures (Tray/; the pictures are .ico files drawn by tools/TrayIconRenderer)
   Worklapse.TimeSnapperReader/ 32-bit .NET Framework 4.8 helper: reads TimeSnapper's Firebird database with TimeSnapper's
                               own engine and streams it to the import; copied next to Worklapse.exe
   Worklapse.Video/            native interop, IVF files, staging files, frame sink (video or images), batch encoder and
                               its encoder process, frame provider for playback, MP4 writer
-  Worklapse.Capture.Windows/  GDI screen capture, foreground window, browser site (UI Automation), idle time, lock detection
+  Worklapse.Capture.Windows/  GDI screen capture, foreground window, browser site (UI Automation), idle time, lock detection,
+                              the tray icon (Win32Tray)
   Worklapse.Capture.Linux/    KDE Plasma (Wayland): KWin screenshots over D-Bus, a KWin script for the screens and the
-                              active window, idle from the Wayland compositor, lock from the screen saver service
-  Worklapse.App/              Avalonia app: tray icon, main window (rail; Overview, Day review, Timesheet), settings dialog
-tests/Worklapse.Tests/        xUnit v3 tests (storage, recorder, staging, AV1 round trip, playback frames, history, reclaiming space, sites, monitor layouts, images)
+                              active window, idle from the Wayland compositor, lock from the screen saver service; the
+                              tray icon (StatusNotifierTray, DBusMenu) and notifications (DesktopNotifications)
+  Worklapse.App/              Avalonia app: main window (rail; Overview, Day review, Timesheet), settings dialog; creates
+                              the tray icon
+tools/TrayIconRenderer/       draws the tray icon's pictures (Avalonia and Skia, headless); run by hand, see Tray icon
+tests/Worklapse.Tests/        xUnit v3 tests (storage, recorder, staging, AV1 round trip, playback frames, history, reclaiming space, sites, monitor layouts, images, the tray)
 docs/PROJECT.md               this file
 docs/HANDOFF.md               briefs for the next tasks, for a new session
 docs/HANDOFF-LINUX.md         the Linux port's brief: smoke testing and finishing it on Kubuntu
@@ -485,22 +490,45 @@ keeps `worklapse.old.log`. Entries: start (version, OS, .NET), quit, errors with
 
 ### Tray icon and notifications
 
-`App/Tray`: `IAppTray` with two implementations.
+`IAppTray` (`Core/Tray`) with two implementations, neither using Avalonia (rewritten 2026-11-28 so that a process that
+never starts Avalonia can have the tray; see *1b*). The menu is the same on both (`TrayMenu`): Show Worklapse, Pause or
+Resume Recording, Settings…, a separator, Quit Worklapse.
 
-- **Windows, `Win32Tray`**: Shell_NotifyIcon directly (NOTIFYICON_VERSION_4) on a hidden top-level window (top-level
-  so it hears `TaskbarCreated` and adds the icon again when Explorer restarts or wasn't up yet). Notifications are
-  balloons (`NIF_INFO`, the app icon large, respecting quiet hours), which Windows 10/11 show as toasts; clicking one
-  or the icon opens the main window. Avalonia's tray icon can't show notifications, hence its own. The menu is
-  `TrayMenuWindow`, Avalonia's menu look in a borderless window, as Avalonia's own tray draws it.
-- **Linux, `AvaloniaTray`**: Avalonia's tray icon (StatusNotifierItem), notifications through
-  org.freedesktop.Notifications (`Capture.Linux/DesktopNotifications`, its own session-bus connection, clicking opens
-  the main window).
-- **Badge** (`TrayIconImages`): a dot cut out of the .ico's picture for the size: red recording, amber paused, red with
-  a cross on error, none when idle, locked, excluded or starting. Fixed colours (the task bar needn't match the
-  windows' theme).
+- **Threads.** Each tray has a thread of its own (Windows) or works on its D-Bus connection's threads (Linux), and runs
+  `TrayCommands` there; `Update` and `Notify` may be called from any thread. The app hands each command to its own
+  thread: `App.CreateTray` wraps them in `Dispatcher.UIThread.Post`. A command that throws is logged.
+- **Windows, `Capture.Windows/Win32Tray`**: Shell_NotifyIcon directly (NOTIFYICON_VERSION_4) on a hidden top-level
+  window (top-level so it hears `TaskbarCreated` and adds the icon again when Explorer restarts or wasn't up yet), on a
+  thread of its own with its own message loop; `Update` and `Notify` post to it. Notifications are balloons (`NIF_INFO`,
+  the app icon large, respecting quiet hours), which Windows 10/11 show as toasts; clicking one or the icon runs Show.
+  The menu is a native popup menu (`TrackPopupMenuEx`, after `SetForegroundWindow`, with `WM_NULL` posted after it), so
+  it has the system's look, not the app's theme (developer's choice, 2026-11-28).
+- **Linux, `Capture.Linux/StatusNotifierTray`**: a StatusNotifierItem (`org.kde.StatusNotifierItem-<pid>-<n>`, object
+  `/StatusNotifierItem`) with a com.canonical.dbusmenu menu (`DBusMenu`, `/MenuBar`), served with Tmds.DBus.Protocol on
+  a session-bus connection of its own, and registered with `org.kde.StatusNotifierWatcher`. It watches that name's
+  owner and registers again whenever it gets a new one (kded restarted, or the panel started after Worklapse); with no
+  watcher it logs it and waits. Clicking the icon (`Activate`) runs Show; the menu's label change is announced with
+  `ItemsPropertiesUpdated`, a new badge with `NewIcon`, a new tooltip with `NewToolTip`. The tooltip's title is the
+  app's tray text; the item's Title is "Worklapse". Notifications go through org.freedesktop.Notifications
+  (`DesktopNotifications`, its own session-bus connection; clicking one runs Show).
+- **Badge**: a dot cut out of the .ico's picture for the size: red recording, amber paused, red with a cross on error,
+  none when idle, locked, excluded or starting. Fixed colours (the task bar needn't match the windows' theme). Nothing
+  is drawn at run time: `tools/TrayIconRenderer` draws every badge at every size once, with the drawing code the app
+  used before (Avalonia and Skia, headless), into `Core/Tray/Icons/{none,recording,paused,error}.ico` (PNG pictures,
+  embedded in Worklapse.Core; `TrayIcons`). Sizes: 16, 20, 22, 24, 28, 32, 36, 40, 48, 56, 64 (Windows' small icon at
+  100–400 %, and panel sizes), plus 72–128 for the plain icon (Windows' large icon, for notifications). Windows takes
+  the PNG as it is (`CreateIconFromResourceEx`); Linux sends 16, 22, 24, 32, 48 and 64 as ARGB pixmaps, read from the
+  PNG by `Core/Tray/Png` (8-bit RGBA only). After changing the app icon or a badge:
+  `dotnet run --project tools/TrayIconRenderer`, then commit the four .ico files.
 - **Notifications**: *recording started* once per run, the first time recording is under way after starting by
   itself (not after the developer's own pause or resume); *still running in the tray* once per run, when the main
   window is closed (not when quitting).
+- **Tests** (`TrayTests`, `StatusNotifierTrayTests`): the menu, the pictures (sizes, dot colours, the cut-out), and on
+  Linux the item and menu on a private dbus-daemon with a stand-in watcher: properties, GetLayout with depths and
+  property filters, clicks, the change signals, registering with a watcher that starts late or restarts, and giving
+  the name up. `TheItemAppearsOnTheDesktopsSessionBus` is explicit (it shows a test icon in the real tray for two
+  seconds, under its own name and id): `Worklapse.Tests -method "*TheItemAppearsOnTheDesktopsSessionBus" -explicit only`.
+  Not tried yet: the Windows tray since the rewrite (built on Linux only), and the menu and clicks by hand in Plasma.
 
 ### Starting at login
 
@@ -1123,15 +1151,15 @@ Items 1 and 2 were handed off on 2026-10-16 (that HANDOFF.md is in git history);
    The About page lists ANGLE on Windows and the AppImage's parts on Linux. It names each one's version: after a package, runtime or vcpkg update, update
    it. The IJG sentence at its top is a condition of libjpeg's license. A publish puts it and `LICENSE` (as LICENSE.txt)
    beside Worklapse.exe. The app icon is a placeholder, per the developer (its black frame nearly vanishes on a
-   dark task bar); the tray badges are drawn from whatever `.ico` is there.
+   dark task bar); after changing it, run `tools/TrayIconRenderer` to draw the tray badges from it again.
 
 ### 1b. Memory: split the recorder from the UI (proposed, not yet agreed)
 
 A small background recorder process (capture, staging, batch encoding, a Win32 tray icon; no Avalonia)
 with the Avalonia app started only for Day review and Settings. Estimated 60–80 MB while recording,
 plus the UI's ~100–150 MB only while a window is open; a UI crash would no longer stop recording. Native
-AOT for the recorder could save another 10–20 MB. On Linux the recorder's tray icon needs a
-StatusNotifierItem implementation.
+AOT for the recorder could save another 10–20 MB. The tray icons no longer use Avalonia on either platform (2026-11-28;
+see *Tray icon and notifications*), so the recorder process can have one.
 
 ### 2. Linux (Kubuntu first) — built 2026-10-19, needs a smoke test on Kubuntu
 

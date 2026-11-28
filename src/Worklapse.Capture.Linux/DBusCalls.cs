@@ -32,6 +32,24 @@ internal static class DBusCalls
         string member, string? signature = null, WriteArguments? write = null) =>
         connection.CallAsync(destination, path, @interface, member, signature, write, static _ => true);
 
+    /// <summary>Sends a signal from one of this connection's objects; nothing happens once it's closed.</summary>
+    /// <param name="signature">The arguments' D-Bus signature; null for none.</param>
+    public static void EmitSignal(this DBusConnection connection, string path, string @interface, string member,
+        string? signature = null, WriteArguments? write = null)
+    {
+        var writer = connection.GetMessageWriter();
+        try
+        {
+            writer.WriteSignalHeader(null, path, @interface, member, signature);
+            write?.Invoke(ref writer);
+            connection.TrySendMessage(writer.CreateMessage());
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
     /// <summary>The unique name (":1.23") of the connection that owns a well-known name.</summary>
     public static Task<string> GetNameOwnerAsync(this DBusConnection connection, string name) =>
         connection.CallAsync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s",
