@@ -256,6 +256,13 @@ public partial class App : Application
         });
         encoder.DeletedContentLeftChanged += (_, _) => Report();
         encoder.EncodingProblemChanged += (_, _) => Report();
+        // Recording allocates too little to trigger collections, so while no window is open what each burst of encodes
+        // leaves behind stays committed for hours unless it is given back here.
+        encoder.Idle += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_sink == sink && !_quitting && _mainWindow is null)
+                ReleaseMemory(afterWindow: false);
+        });
         _sink = sink;
         Report();
         return sink;
@@ -324,8 +331,9 @@ public partial class App : Application
             _mainWindow.Closed += (_, _) =>
             {
                 _mainWindow = null;
-                // Reviewing leaves a large heap behind (the views, frame buffers).
-                ReleaseMemory();
+                // Reviewing leaves a large heap behind (the views, frame buffers, the trained classifier).
+                if (!_quitting)
+                    _ = ForgetAndReleaseMemoryAsync();
                 TellStillInTray();
             };
             _mainWindow.Show();
@@ -447,13 +455,36 @@ public partial class App : Application
     /// Finalizers run in between, so what they release (COM objects such as OCR engines) goes in the second collection.
     /// Then native memory the window's drawing freed is handed back too (on Linux; see <see cref="NativeHeap"/>).
     /// </summary>
-    private static void ReleaseMemory() => Dispatcher.UIThread.Post(() =>
+    /// <param name="afterWindow">
+    /// False after an encode, with no window open: nothing is left for finalizers to release, so one collection does.
+    /// </param>
+    private static void ReleaseMemory(bool afterWindow = true) => Dispatcher.UIThread.Post(() =>
     {
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        if (afterWindow)
+        {
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        }
         NativeHeap.Trim();
     }, DispatcherPriority.Background);
+
+    /// <summary>
+    /// Once the main window has closed: lets go of the trained classifier (nothing uses it until a window opens again),
+    /// after any training under way, then gives back the memory the window and the classifier held.
+    /// </summary>
+    private async Task ForgetAndReleaseMemoryAsync()
+    {
+        try
+        {
+            await _suggestionEngine.ForgetAsync();
+            ReleaseMemory();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Couldn't release memory after the main window closed.", ex);
+        }
+    }
 
     /// <summary>Once per run, when closing the main window leaves Worklapse running in the tray (if the settings want that).</summary>
     private void TellStillInTray()

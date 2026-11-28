@@ -66,6 +66,30 @@ public class ReclaimTests
     }
 
     [Fact]
+    public void TheEncoderSaysWhenItsQueueHasDrained()
+    {
+        using var folder = new TempFolder();
+        using var encoder = new BatchEncoder(folder.Path);
+        Assert.True(encoder.WaitUntilIdle(Timeout));
+        var drained = 0;
+        var busyThen = true;
+        using var raised = new ManualResetEventSlim();
+        encoder.Idle += (_, _) =>
+        {
+            busyThen = encoder.IsBusy;
+            Interlocked.Increment(ref drained);
+            raised.Set();
+        };
+
+        encoder.RequestReclaim();
+
+        Assert.True(raised.Wait(Timeout, TestContext.Current.CancellationToken));
+        Assert.False(busyThen);
+        Assert.True(encoder.WaitUntilIdle(Timeout));
+        Assert.Equal(1, Volatile.Read(ref drained));
+    }
+
+    [Fact]
     public void APartlyDeletedSegmentIsRebuiltFromTheFramesStillShown()
     {
         // Frames 0–9, then two captures where the monitor didn't change: they show frame 9.

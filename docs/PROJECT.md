@@ -151,6 +151,9 @@ docs/HANDOFF-LINUX.md         the Linux port's brief: smoke testing and finishin
    rewrites the frame offsets to point into the `.ivf` file, marks the segment encoded and deletes the staging file.
    Frames whose captures were deleted while it was staged are left out (a frame no `frames` row refers to by then
    counts as deleted, so every appended frame must get its `frames` row in the same transaction).
+   While the main window is closed, `App` runs its release pass (a compacting collection, then `NativeHeap.Trim`)
+   each time the encoder's queue drains (`BatchEncoder.Idle`); closing the window lets go of the trained suggestion
+   classifier first, so the pass the close runs collects it too.
 
 ### How plugging monitors in and out is handled
 

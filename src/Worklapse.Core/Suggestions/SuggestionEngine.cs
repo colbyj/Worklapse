@@ -110,6 +110,23 @@ public sealed class SuggestionEngine
         }
     }
 
+    /// <summary>
+    /// Lets go of the trained classifier, so its memory can be given back while no view needs it (the main window closed);
+    /// it is trained again when next asked for. Waits for a training under way, which would otherwise put it back.
+    /// </summary>
+    public async Task ForgetAsync()
+    {
+        await _turn.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _trained = null;
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
     private StoredDay RefreshInTurn(HistoryStore history, DateOnly day, WorklapseSettings settings)
     {
         if (!settings.SuggestProjects)

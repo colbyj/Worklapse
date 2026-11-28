@@ -224,6 +224,31 @@ public class SuggestionStoreTests
     }
 
     [Fact]
+    public async Task AForgottenClassifierIsTrainedAgainWhenNextAskedFor()
+    {
+        using var folder = new TempFolder();
+        using var history = new HistoryStore(WorklapseDatabase.Open(folder.Path));
+        var db = history.Database;
+        var projects = new ProjectStore(db);
+        var presayo = projects.AddProject("Presayo", null);
+        var recording = new RecordingStore(db);
+        var terminal = recording.GetOrAddApp("WindowsTerminal.exe", null);
+        var yesterday = Nine.AddDays(-1);
+        for (var s = 0; s < 600; s += 10)
+            recording.InsertCapture(yesterday.AddSeconds(s), CaptureKind.Active, terminal, "Group label presets by printer type", null);
+        projects.SetSpan(yesterday, yesterday.AddSeconds(600), presayo);
+        var settings = new WorklapseSettings();
+        var engine = new SuggestionEngine();
+        var classifier = engine.Classifier(history, SuggestionOptOuts.None, settings.MaxCaptureLength);
+
+        // Nothing it learns from changed, yet a new one; then that one is kept.
+        await engine.ForgetAsync();
+        var trainedAgain = engine.Classifier(history, SuggestionOptOuts.None, settings.MaxCaptureLength);
+        Assert.NotSame(classifier, trainedAgain);
+        Assert.Same(trainedAgain, engine.Classifier(history, SuggestionOptOuts.None, settings.MaxCaptureLength));
+    }
+
+    [Fact]
     public void TheEngineWorksADayOutAgainOnlyWhenSomethingItRestsOnChanged()
     {
         using var folder = new TempFolder();

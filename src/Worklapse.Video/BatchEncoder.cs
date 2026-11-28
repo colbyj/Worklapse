@@ -74,6 +74,12 @@ public sealed class BatchEncoder : IDisposable
     /// <summary>Raised on the encoder thread after a segment has been encoded and its staging file removed.</summary>
     public event EventHandler<long>? SegmentEncoded;
 
+    /// <summary>
+    /// Raised on the encoder thread when the last job has finished and none is queued (<see cref="IsBusy"/> turns false):
+    /// once after a burst of encodes, or a series of reclaim passes. Not raised while the encoder stops.
+    /// </summary>
+    public event EventHandler? Idle;
+
     /// <summary>Raised on the encoder thread when a segment could not be encoded; it stays staged.</summary>
     public event EventHandler<(long SegmentId, Exception Error)>? EncodingFailed;
 
@@ -198,7 +204,8 @@ public sealed class BatchEncoder : IDisposable
                 finally
                 {
                     // After any job this one queued (another reclaim pass, a rebuilt segment) has been counted.
-                    Interlocked.Decrement(ref _jobs);
+                    if (Interlocked.Decrement(ref _jobs) == 0 && !_stop.IsCancellationRequested)
+                        Idle?.Invoke(this, EventArgs.Empty);
                 }
             }
         }
