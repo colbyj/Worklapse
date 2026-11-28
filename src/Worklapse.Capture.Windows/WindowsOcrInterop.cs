@@ -1,19 +1,23 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 
 namespace Worklapse.Capture.Windows;
 
 // The few parts of Windows' OCR (Windows.Media.Ocr, a WinRT API) that reading a picture needs, called through COM as
-// UiAutomationInterop.cs calls UI Automation: reaching WinRT the usual way needs a Windows-only target framework, which
-// moves the build to another folder. Interface IDs and method order are from the Windows SDK headers
-// (windows.media.ocr.h, windows.graphics.imaging.h, windows.security.cryptography.h, windows.foundation.h).
+// UiAutomationInterop.cs calls UI Automation (source-generated COM, which works compiled ahead of time): reaching WinRT
+// the usual way needs a Windows-only target framework, which moves the build to another folder. Interface IDs and
+// method order are from the Windows SDK headers (windows.media.ocr.h, windows.graphics.imaging.h,
+// windows.security.cryptography.h, windows.foundation.h).
 //
 // WinRT interfaces derive from IInspectable, so each starts with its three methods (placeholders here, never called)
 // before its own; delegates derive from IUnknown alone. COM vtables are positional: every method up to the last one
 // used is declared, in order.
 
-[ComImport, Guid("5bffa85a-3384-3540-9940-699120d428a8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IOcrEngineStatics
+[GeneratedComInterface, Guid(Iid)]
+internal partial interface IOcrEngineStatics
 {
+    public const string Iid = "5bffa85a-3384-3540-9940-699120d428a8";
+
     void GetIids();
     void GetRuntimeClassName();
     void GetTrustLevel();
@@ -27,8 +31,8 @@ internal interface IOcrEngineStatics
     IOcrEngine? TryCreateFromUserProfileLanguages();
 }
 
-[ComImport, Guid("5a14bc41-5b76-3140-b680-8825562683ac"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IOcrEngine
+[GeneratedComInterface, Guid("5a14bc41-5b76-3140-b680-8825562683ac")]
+internal partial interface IOcrEngine
 {
     void GetIids();
     void GetRuntimeClassName();
@@ -38,8 +42,8 @@ internal interface IOcrEngine
 }
 
 /// <summary>IAsyncOperation&lt;OcrResult&gt;: the reading of one picture, under way.</summary>
-[ComImport, Guid("c7d7118e-ae36-59c0-ac76-7badee711c8b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IOcrResultOperation
+[GeneratedComInterface, Guid("c7d7118e-ae36-59c0-ac76-7badee711c8b")]
+internal partial interface IOcrResultOperation
 {
     void GetIids();
     void GetRuntimeClassName();
@@ -55,15 +59,22 @@ internal interface IOcrResultOperation
 }
 
 /// <summary>AsyncOperationCompletedHandler&lt;OcrResult&gt;, implemented here (a delegate: IUnknown only).</summary>
-[ComImport, Guid("989c1371-444a-5e7e-b197-9eaaf9d2829a"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IOcrResultCompletedHandler
+[GeneratedComInterface, Guid("989c1371-444a-5e7e-b197-9eaaf9d2829a")]
+internal partial interface IOcrResultCompletedHandler
 {
     /// <summary>The operation is passed as a bare pointer: it's already in hand, so no wrapper is made for it.</summary>
     void Invoke(nint operation, int status);
 }
 
-[ComImport, Guid("9bd235b2-175b-3d6a-92e2-388c206e2f63"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IOcrResult
+/// <summary>
+/// Marks an object as callable from any thread, so Windows calls the handler directly rather than through the
+/// apartment it was given in (the built-in COM interop's objects said so too).
+/// </summary>
+[GeneratedComInterface, Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90")]
+internal partial interface IAgileObject;
+
+[GeneratedComInterface, Guid("9bd235b2-175b-3d6a-92e2-388c206e2f63")]
+internal partial interface IOcrResult
 {
     void GetIids();
     void GetRuntimeClassName();
@@ -76,9 +87,11 @@ internal interface IOcrResult
     nint GetText();
 }
 
-[ComImport, Guid("df0385db-672f-4a9d-806e-c2442f343e86"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface ISoftwareBitmapStatics
+[GeneratedComInterface, Guid(Iid)]
+internal partial interface ISoftwareBitmapStatics
 {
+    public const string Iid = "df0385db-672f-4a9d-806e-c2442f343e86";
+
     void GetIids();
     void GetRuntimeClassName();
     void GetTrustLevel();
@@ -89,12 +102,14 @@ internal interface ISoftwareBitmapStatics
     ISoftwareBitmap CreateCopyFromBuffer(IBuffer source, int format, int width, int height);
 }
 
-[ComImport, Guid("689e0708-7eef-483f-963f-da938818e073"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface ISoftwareBitmap;
+[GeneratedComInterface, Guid("689e0708-7eef-483f-963f-da938818e073")]
+internal partial interface ISoftwareBitmap;
 
-[ComImport, Guid("320b7e22-3cb0-4cdf-8663-1d28910065eb"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface ICryptographicBufferStatics
+[GeneratedComInterface, Guid(Iid)]
+internal unsafe partial interface ICryptographicBufferStatics
 {
+    public const string Iid = "320b7e22-3cb0-4cdf-8663-1d28910065eb";
+
     void GetIids();
     void GetRuntimeClassName();
     void GetTrustLevel();
@@ -104,11 +119,11 @@ internal interface ICryptographicBufferStatics
     void GenerateRandomNumber();
 
     /// <summary>A WinRT buffer holding a copy of the bytes.</summary>
-    IBuffer CreateFromByteArray(uint length, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] byte[] value);
+    IBuffer CreateFromByteArray(uint length, byte* value);
 }
 
-[ComImport, Guid("905a0fe0-bc53-11df-8c49-001e4fc686da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IBuffer;
+[GeneratedComInterface, Guid("905a0fe0-bc53-11df-8c49-001e4fc686da")]
+internal partial interface IBuffer;
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal static partial class WinRT
@@ -123,17 +138,16 @@ internal static partial class WinRT
     private const int InitMultithreaded = 1;
     private const int ChangedMode = unchecked((int)0x80010106);   // RPC_E_CHANGED_MODE: the thread is already in an STA
 
-    /// <summary>The activation factory (the statics) of a WinRT class, as the interface asked for.</summary>
-    public static T Factory<T>(string className) where T : class
+    /// <summary>The activation factory (the statics) of a WinRT class, as the interface asked for (its IID).</summary>
+    public static unsafe T Factory<T>(string className, string iid) where T : class
     {
         var classId = CreateString(className);
         try
         {
-            var iid = typeof(T).GUID;
-            Marshal.ThrowExceptionForHR(RoGetActivationFactory(classId, iid, out var factory));
+            Marshal.ThrowExceptionForHR(RoGetActivationFactory(classId, new Guid(iid), out var factory));
             try
             {
-                return (T)Marshal.GetObjectForIUnknown(factory);
+                return ComInterfaceMarshaller<T>.ConvertToManaged((void*)factory)!;
             }
             finally
             {
