@@ -445,9 +445,11 @@
                       <TextBlock Classes="hint" Text="Off: never suggested, and its time teaches nothing" Margin="26,0,0,2" />
                       <StackPanel Orientation="Horizontal" Spacing="4" Margin="26,0,0,4" IsEnabled="{Binding Suggest}">
                         <CalendarDatePicker SelectedDate="{Binding StartsOn}" PlaceholderText="First day" Width="130"
+                                            SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd"
                                             AutomationProperties.Name="Suggested from" ToolTip.Tip="Its first day; blank: no limit" />
                         <TextBlock Text="to" VerticalAlignment="Center" />
                         <CalendarDatePicker SelectedDate="{Binding EndsOn}" PlaceholderText="Last day" Width="130"
+                                            SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd"
                                             AutomationProperties.Name="Suggested to" ToolTip.Tip="Its last day; blank: no limit" />
                       </StackPanel>
                       <CheckBox Content="Read the screen during its time" IsChecked="{Binding ReadScreen}" />

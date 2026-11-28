@@ -201,7 +201,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:OverviewMonthCell">
                   <Button Classes="day" Command="{Binding Open}" Height="56" IsHitTestVisible="{Binding InMonth}" Focusable="{Binding InMonth}"
-                          AutomationProperties.Name="{Binding Day, StringFormat='Open {0:D} in Day review'}">
+                          AutomationProperties.Name="{Binding Day, StringFormat='Open {0:yyyy-MM-dd} in Day review'}">
                     <Border Classes="monthCell" Classes.out="{Binding !InMonth}">
                       <DockPanel>
                         <controls:ShareBar DockPanel.Dock="Bottom" Segments="{Binding Bar}" Margin="0,0,0,2" />

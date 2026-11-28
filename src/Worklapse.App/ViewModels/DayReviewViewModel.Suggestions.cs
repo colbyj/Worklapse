@@ -290,7 +290,7 @@ public sealed partial class DayReviewViewModel
         // Projects by name, so they keep their places while their stretches are decided (by time to add, accepting
         // some could swap two projects under the pointer); each project's stretches in time order.
         foreach (var group in open.GroupBy(s => s.ProjectId).Select(g => (Project: g.Key, Stretches: g.ToList(), Adds: g.Sum(s => Adds(s).Ticks)))
-                     .OrderBy(g => NameOf(g.Project), StringComparer.CurrentCultureIgnoreCase))
+                     .OrderBy(g => NameOf(g.Project), StringComparer.OrdinalIgnoreCase))
         {
             var groupAdds = TimeSpan.FromTicks(group.Adds);
             adds += groupAdds;

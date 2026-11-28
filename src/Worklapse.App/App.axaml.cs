@@ -205,7 +205,7 @@ public partial class App : Application
         if (Log.TakeCrashReport() is not { } crash)
             return;
         var recording = _settings!.Current.RecordAtStartup ? "Recording has started again." : "Worklapse started paused, as set.";
-        ShowError("Worklapse closed unexpectedly", crash.Message, $"It stopped at {crash.At.LocalDateTime:g}. {recording}");
+        ShowError("Worklapse closed unexpectedly", crash.Message, $"It stopped at {crash.At.LocalDateTime:yyyy-MM-dd HH:mm}. {recording}");
     }
 
     /// <summary>

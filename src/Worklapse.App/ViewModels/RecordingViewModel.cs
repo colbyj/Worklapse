@@ -77,14 +77,14 @@ public sealed partial class RecordingViewModel : ObservableObject
         HasError = status.State == RecorderState.Error;
         ErrorText = status.Error ?? "Unknown error";
         PausedText = status.LastCapture is { } last
-            ? $"Nothing has been captured since {last.LocalDateTime:t}."
+            ? $"Nothing has been captured since {last.LocalDateTime:HH:mm}."
             : "Nothing has been captured yet.";
 
         (StateText, DotBrush, DetailText) = status.State switch
         {
             RecorderState.Starting => ("Starting", (IBrush)AppBrushes.Inactive, DescribeMode(settings)),
             RecorderState.Recording => ("Recording", AppBrushes.Recording, DescribeMode(settings)),
-            RecorderState.Paused => ("Paused", AppBrushes.Paused, status.LastCapture is { } at ? $"since {at.LocalDateTime:t}" : ""),
+            RecorderState.Paused => ("Paused", AppBrushes.Paused, status.LastCapture is { } at ? $"since {at.LocalDateTime:HH:mm}" : ""),
             RecorderState.Idle => ("Idle", AppBrushes.Inactive, $"no input for {settings.IdleMinutes}+ minutes"),
             RecorderState.Locked => ("Screen locked", AppBrushes.Inactive, ""),
             RecorderState.Excluded => ("Excluded", AppBrushes.Inactive, "an excluded app or site has the focus"),

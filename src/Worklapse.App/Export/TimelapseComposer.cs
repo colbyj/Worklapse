@@ -110,7 +110,7 @@ public sealed class TimelapseComposer : IDisposable
         }
 
         if (_clockFont is not null)
-            DrawClock(frame.Time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture));
+            DrawClock(frame.Time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture));
 
         _canvas.Flush();
     }

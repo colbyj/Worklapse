@@ -563,8 +563,8 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         RebuildDerived();
         UpdateMonitorChoices();
 
-        DayText = Day.Day.ToString("ddd d MMM yyyy", CultureInfo.CurrentCulture);
-        Title = $"{Day.Day.ToString("D", CultureInfo.CurrentCulture)} — Day review — Worklapse";
+        DayText = Day.Day.ToString("ddd yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Title = $"{Day.Day.ToString("dddd yyyy-MM-dd", CultureInfo.InvariantCulture)} — Day review — Worklapse";
         OnPropertyChanged(nameof(CanGoNextDay));
         OnPropertyChanged(nameof(CanGoPreviousDay));
         OnPropertyChanged(nameof(IsToday));
@@ -720,7 +720,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
             return;
         }
         var c = Captures[Current];
-        FrameTime = c.Time.ToLocalTime().ToString("T", CultureInfo.CurrentCulture);
+        FrameTime = c.Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         (FrameState, FrameStateBrush) = c.PendingDelete ? ("Marked for deletion", AppBrushes.Marked)
             : !c.IsActive ? ("Idle", AppBrushes.Idle)
             : c.TaskMark is { } onTask ? (onTask ? "On-task (marked)" : "Off-task (marked)", onTask ? AppBrushes.OnTask : AppBrushes.OffTask)
@@ -810,7 +810,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         return best >= 0 ? best : (Captures.Count > 0 ? 0 : -1);
     }
 
-    private static string Clock(DateTimeOffset time) => time.ToLocalTime().ToString("T", CultureInfo.CurrentCulture);
+    private static string Clock(DateTimeOffset time) => time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
     private static string Duration(TimeSpan span) => DurationText.Of(span);
 

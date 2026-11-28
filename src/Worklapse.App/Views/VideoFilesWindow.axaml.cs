@@ -328,7 +328,7 @@ public partial class VideoFilesWindow : Window
             return;
         }
         var time = playlist.Times[_index];
-        FrameTimeText.Text = time.ToString("ddd d MMM yyyy  HH:mm:ss", CultureInfo.CurrentCulture);
+        FrameTimeText.Text = time.ToString("ddd yyyy-MM-dd  HH:mm:ss", CultureInfo.InvariantCulture);
         var gap = _index > 0 ? time - playlist.Times[_index - 1] : TimeSpan.Zero;
         var gapText = gap >= TimeSpan.FromMinutes(1) ? $" · {Duration(gap)} after the previous frame" : "";
 

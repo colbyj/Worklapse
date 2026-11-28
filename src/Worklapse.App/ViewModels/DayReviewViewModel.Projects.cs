@@ -209,13 +209,10 @@ internal static class ProjectTimes
         text = text.Trim();
         // "%H", not "H": a one-letter format is read as a standard one, and "H" isn't one (TryParseExact throws).
         string[] formats = ["H:mm", "HH:mm", "Hmm", "HHmm", "%H", "h:mm tt", "h:mmtt", "h tt", "htt", "H.mm", "H:mm:ss"];
-        foreach (var culture in new[] { CultureInfo.CurrentCulture, CultureInfo.InvariantCulture })
-        {
-            if (TimeOnly.TryParseExact(text, formats, culture, DateTimeStyles.AllowWhiteSpaces, out var exact))
-                return exact;
-            if (TimeOnly.TryParse(text, culture, DateTimeStyles.AllowWhiteSpaces, out var loose))
-                return loose;
-        }
+        if (TimeOnly.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var exact))
+            return exact;
+        if (TimeOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var loose))
+            return loose;
         return null;
     }
 }
@@ -342,8 +339,8 @@ public sealed partial class DayReviewViewModel
         var options = new List<ProjectOption> { new(null, "None", Avalonia.Media.Brushes.Transparent, "") };
         options.AddRange(_projectsById.Values
             .Where(p => !p.Archived || linked.Contains(p.Id))
-            .OrderBy(p => p.CategoryId is { } c && _categoriesById.TryGetValue(c, out var cat) ? cat.Name : "￿", StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(p => p.CategoryId is { } c && _categoriesById.TryGetValue(c, out var cat) ? cat.Name : "￿", StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .Select(p => new ProjectOption(p.Id, p.Archived ? $"{p.Name} (archived)" : p.Name, BrushOf(p.Id),
                 p.CategoryId is { } c && _categoriesById.TryGetValue(c, out var cat) ? cat.Name : "")));
         ProjectOptions = options;
@@ -650,16 +647,8 @@ public sealed partial class DayReviewViewModel
     private IBrush TintOf(long projectId) =>
         BrushOf(projectId) is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, TimelineControl.SuggestedTint) : Brushes.Transparent;
 
-    /// <summary>"9:08 – 9:10 AM": with a 12-hour clock, AM or PM once when both ends share it.</summary>
-    internal static string RangeText(DateTimeOffset from, DateTimeOffset to)
-    {
-        var culture = CultureInfo.CurrentCulture;
-        var pattern = culture.DateTimeFormat.ShortTimePattern;
-        var (start, end) = (from.ToLocalTime(), to.ToLocalTime());
-        if (pattern.Contains("tt") && start.ToString("tt", culture) == end.ToString("tt", culture))
-            return $"{start.ToString(pattern.Replace("tt", "").Trim(), culture)} – {end.ToString(pattern, culture)}";
-        return $"{ClockShort(from)} – {ClockShort(to)}";
-    }
+    /// <summary>"09:08 – 09:10".</summary>
+    internal static string RangeText(DateTimeOffset from, DateTimeOffset to) => $"{ClockShort(from)} – {ClockShort(to)}";
 
-    private static string ClockShort(DateTimeOffset time) => time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+    private static string ClockShort(DateTimeOffset time) => time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 }

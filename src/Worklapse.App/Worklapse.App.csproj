@@ -9,6 +9,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/worklapse.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- No ICU (about 31 MB resident): the invariant culture everywhere, dates as yyyy-MM-dd, times on a 24-hour clock,
+         names sorted ordinally ignoring case. In every build, not only a publish, so what runs while developing is what ships. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Every restore includes the publish profile's runtime: Visual Studio publishes without restoring for it, and
          fails (NETSDK1047) after an ordinary build's restore. Unlike RuntimeIdentifier, doesn't change the build. -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
