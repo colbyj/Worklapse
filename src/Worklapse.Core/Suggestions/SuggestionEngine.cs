@@ -148,20 +148,29 @@ public sealed class SuggestionEngine
     {
         if (_trained is { } trained && trained.Stamp == stamp)
             return trained.Classifier;
+        // Fed to training one example at a time, day after day: every labelled day's examples at once (each a list of
+        // its screen's words) came to ~700 MB with a year of history, garbage as soon as training was done.
+        var classifier = ProjectClassifier.Train(Examples(history, optOuts, maxCaptureLength));
+        _trained = (stamp, classifier);
+        return classifier;
+    }
+
+    /// <summary>What training learns from: each project's starter example, then each labelled day's, read a day at a time.</summary>
+    private static IEnumerable<TrainingExample> Examples(HistoryStore history, SuggestionOptOuts optOuts, TimeSpan maxCaptureLength)
+    {
         var projects = new ProjectStore(history.Database);
         var screenWords = new ScreenWordStore(history.Database);
-        var examples = new List<TrainingExample>(TrainingSet.Starters(projects.GetProjects(), projects.GetTitleRules(),
-            history.GetPrograms(maxCaptureLength), optOuts));
+        foreach (var example in TrainingSet.Starters(projects.GetProjects(), projects.GetTitleRules(),
+                     history.GetPrograms(maxCaptureLength), optOuts))
+            yield return example;
         foreach (var day in LabelledDays(history))
         {
             var (start, end) = history.DayRange(day);
             var words = screenWords.Get(start, end);
-            examples.AddRange(TrainingSet.FromDay(history.LoadDay(day).Captures, projects.GetSpans(start, end), maxCaptureLength,
-                optOuts, id => words.GetValueOrDefault(id)));
+            foreach (var example in TrainingSet.FromDay(history.LoadDay(day).Captures, projects.GetSpans(start, end), maxCaptureLength,
+                         optOuts, id => words.GetValueOrDefault(id)))
+                yield return example;
         }
-        var classifier = ProjectClassifier.Train(examples);
-        _trained = (stamp, classifier);
-        return classifier;
     }
 
     /// <summary>

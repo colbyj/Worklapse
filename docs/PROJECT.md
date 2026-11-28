@@ -74,6 +74,25 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
   large-object space the GC keeps committed (each segment allocates a new frame-sized array for its staging writer
   and reader). An aggressive GC brings it to 89 MB. Reusing those arrays would cut it, if it ever matters.
   (Since 2026-11-28 the reader's arrays and libaom are in the encoder process; see the next paragraph.)
+- The window process with a year of history (2026-11-28, Linux, AOT, a copy of the developer's database: 623k captures,
+  52 days with ranges set by hand, 9.4M screen-word tokens on them; nested KWin at 1920×1080; RSS in MB, two runs each):
+
+  | | Overview | Month | Week | Day review (busy day) | 10 min idle | peak |
+  |---|---|---|---|---|---|---|
+  | Before | 864–867 | 959–994 | 980–1001 | 1009–1035 | 1010–1037 | 1093–1119 |
+  | Training streamed | 210–226 | 222–259 | 227–261 | 228–288 | 228–288 | 331–367 |
+  | And `MemoryRelease.Soon` (chosen) | 130–132 | 142–149 | 139–145 | 191–194 | 193–196 | 274–276 |
+
+  Live managed data was 42 MB on the Overview and 65 MB after Day review throughout; the rest was garbage. Training the
+  classifier (the first suggestions worked out in each window process) collected every labelled day's examples into one
+  list before training: ~600–700 MB of `"screen:"+word` strings, all alive at once, so that gen2 collection's survivors set
+  a huge gen2 budget and no further full collection came (12 gen2 collections in the whole run); every later load (the
+  Month view worked out 25 days' suggestions, +320 MB) piled onto it. Training now reads the examples a day at a time.
+  What was still left was freed space the background collections don't compact (gen2 fragmentation 30–70 MB) and
+  regions kept committed: `MemoryRelease.Soon` runs one aggressive compacting collection and `malloc_trim` 2 s after a
+  period or a day's suggestions are done (42–74 ms each). Forcing another collection after that changes nothing. Of the
+  ~130 MB on the Overview: GC regions 43 (the classifier ~20: 235k distinct words), the executable 32, malloc and other
+  anonymous ~36, Skia, fonts and other files ~20.
 - Encoding one segment (2026-11-28, Linux, i7-14700HX): 90 frames staged as the recorder does from the frames in
   `test-recording/` (52 and 67 distinct frames, played forwards then backwards to make 90), AV1 q40, `cpu-used` 6.
   A scratch program per run (encoding alone in a fresh process, as the encoder process does), peak private memory

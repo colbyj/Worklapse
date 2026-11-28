@@ -358,7 +358,7 @@ public partial class App : Application
         if (_mainWindow == owner)
             owner.RefreshView();
         // The recording preview held a few screens of pixels.
-        ReleaseMemory();
+        MemoryRelease.Now();
     }
 
     /// <summary>
@@ -385,7 +385,7 @@ public partial class App : Application
         if (!_settings!.Current.WelcomeShown)
             _settings.Save(_settings.Current with { WelcomeShown = true });
         // The recording preview held a few screens of pixels.
-        ReleaseMemory();
+        MemoryRelease.Now();
         if (welcome.SetUpProjects && !_quitting)
             await ShowSettingsAsync(SettingsViewModel.ProjectsTab);
     }
@@ -408,18 +408,4 @@ public partial class App : Application
             _pastReadingWindow.WindowState = WindowState.Normal;
         _pastReadingWindow.Activate();
     }
-
-    /// <summary>
-    /// Collects once a dialog with a recording preview is torn down and gives the memory back to the OS, while the main
-    /// window stays open. (Everything else goes back when this process exits.) Finalizers run in between, so what they
-    /// release goes in the second collection; then native memory the drawing freed is handed back too (on Linux; see
-    /// <see cref="NativeHeap"/>).
-    /// </summary>
-    private static void ReleaseMemory() => Dispatcher.UIThread.Post(() =>
-    {
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        NativeHeap.Trim();
-    }, DispatcherPriority.Background);
 }

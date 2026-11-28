@@ -222,6 +222,9 @@ public sealed partial class OverviewViewModel(SettingsStore settings, Suggestion
                 return;
             ShowSuggestionCount(data, day, worked.OpenCount);
         }
+        // Working the days out (and training the classifier, the first time) allocated far more than it keeps.
+        if (days.Count > 0)
+            MemoryRelease.Soon();
     }
 
     private void ShowSuggestionCount(OverviewData data, DateOnly day, int count)

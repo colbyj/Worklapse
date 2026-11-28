@@ -128,6 +128,8 @@ public abstract partial class PeriodViewModel<TData> : ObservableObject, IDispos
             return;
         Data = data;
         Show(data);
+        // Reading the period allocated far more than it keeps.
+        MemoryRelease.Soon();
     }
 
     public void Dispose() => IsDisposed = true;

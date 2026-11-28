@@ -221,6 +221,8 @@ public sealed partial class DayReviewViewModel
             if (version != _suggestionVersion || Day.Day != day)
                 return;
             IsWorkingOutSuggestions = false;
+            // Reading the day and working out its suggestions allocated far more than they keep.
+            MemoryRelease.Soon();
             if (task.Exception is { } failed)
             {
                 Log.Error("Working out the day's suggestions failed.", failed.GetBaseException());
