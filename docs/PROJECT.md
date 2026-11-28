@@ -39,6 +39,7 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
 | TimeSnapper history | Import it and play the old JPEGs back in place (referenced, not converted). | The goal is reviewing old days. |
 | Shared history across OSes | **Works without app changes** (2026-11-05): point each OS's `DataFolder` (each OS has its own `settings.json`) at the same folder on a drive both can mount, for example the Windows data folder on an NTFS drive that Linux mounts with ntfs3 (a BitLocker drive is unlocked with `cryptsetup` `bitlk`, which can go in `/etc/crypttab`). Only one OS runs at a time, so SQLite's locking is enough. Windows Fast Startup must be off, or Linux sees a half-closed NTFS volume. If the drive isn't mounted when recording starts, the data folder can't be created and recording fails. Still open: program names differ by OS (`firefox` / `firefox.exe`, see HANDOFF-LINUX), so marks and links made on one OS don't cover the other. | The developer dual-boots. |
 | Onboarding | **Built 2026-11-24** after a pilot user was lost. A **welcome window** (`WelcomeWindow`) opens over the main window at the first start that isn't a login start (`WelcomeShown` in `settings.json`; existing installs see it once too) and from the rail's question mark: three pages, *Welcome* (what is recorded, that it stays local, the tray and the rail's pause button), *Choose what's recorded* (Settings' Recording tab itself, the shared `RecordingSettings` control, on its own `SettingsViewModel`; there's no Cancel, so closing the window applies it) and *How a day goes* (projects and links, Day review's select → Set Project / Mark for Deletion / Suggestions, Time Log and Timesheet, with Set Up Projects… opening Settings on Projects). Each view (Overview, Day review, Timesheet) has a **tip bar** under its tool bar (`HintBar`, `Hints`) until it's closed (`DismissedHints`); the welcome window's last page can bring them back. While the welcome window is open, Settings brings it to the front instead of opening (two dialogs would apply settings over each other). | Developer, 2026-11-24: both a welcome window and tips in each view; the Recording settings shown in the welcome window must not be a second copy (DRY). |
+| Compiling and globalization | **Native AOT and invariant globalization** (2026-11-28). Both OSes publish one executable compiled ahead of time (`PublishAot` in `Worklapse.App.csproj`), not a single-file JIT bundle; builds and tests still run on the JIT. No ICU: dates are shown as yyyy-MM-dd, times on a 24-hour clock, weekday and month names in English, and names sort ordinally ignoring case, whatever the user's locale. | Worklapse sits in the tray all day; on Linux at about 400 MB. AOT has no JIT, no executable-memory double mapping and no private memory for generated code: the code is file-backed, so the kernel can evict it. ICU was about 31 MB resident. Measured headless on Linux, same code, right after start: tray only 112 → 56 MB resident, with the Overview open on real data ~980 → ~860 MB. The developer chose ISO dates everywhere. |
 
 ### Benchmarks behind these choices (4 monitors: 3440×1440, 2560×1600, 2×1920×1080)
 
@@ -407,7 +408,10 @@ SQLite schema (version 12, migrations in `WorklapseDatabase`; the project tables
 
 `Core/Diagnostics/Log`: `Logs/worklapse.log` beside `settings.json` (so `WORKLAPSE_CONFIG_DIR` moves it too), started
 in `Program.Main`; nothing is written before that, so tests and tools write nowhere. Past 1 MB it starts over and
-keeps `worklapse.old.log`. Entries: start (version, OS, .NET), quit, errors with their stack traces.
+keeps `worklapse.old.log`. Entries: start (version, OS, .NET), quit, errors with their stack traces. Compiled ahead of
+time, a stack trace names each method with an offset (`+ 0x4f`) and no line numbers; the publish keeps the executable's
+native symbols (`Worklapse.dbg` on Linux, `Worklapse.pdb` on Windows) in `bin/Release/net10.0/<runtime>/native`, outside
+the package, for looking an address up.
 
 - **Another thread's exception** ends the process (.NET can't prevent that): `AppDomain.UnhandledException` logs it as
   FATAL and leaves `crash.txt`; the next start shows *Worklapse closed unexpectedly* with its message and time
@@ -477,7 +481,8 @@ only `fusermount3` (Ubuntu's `fuse3`), not `libfuse2`.
   with a bare "Validation Failed").
 - **packId `WorklapseApp`, not `Worklapse`:** Velopack installs to `%LocalAppData%\<packId>` and deletes that folder
   on uninstall, and `%LocalAppData%\Worklapse` is the default data folder. Changing the packId later orphans installs.
-- vpk's default `--exclude` drops every `.pdb`; the scripts override it so Worklapse's own stay for crash reports.
+- The package holds no symbols: a Native AOT publish has no managed `.pdb` files (the project leaves them out) and its
+  native symbols stay outside the publish folder (see *Errors and the log*).
 - **KWin and the AppImage:** KWin grants screenshots to a process whose executable (`/proc/<pid>/exe`) is the first
   word of `Exec=` in an installed desktop file with `X-KDE-DBUS-Restricted-Interfaces`. An AppImage runs Worklapse from
   a folder it mounts, a new one each run (`/tmp/.mount_…/usr/bin/Worklapse`). So when `$APPIMAGE` is set,
@@ -517,6 +522,27 @@ Testing without touching real data: set `WORKLAPSE_CONFIG_DIR` to a folder conta
 whose `DataFolder` points somewhere disposable (copy the real data folder there to test Day review on real
 recordings). Captures are idle (no frames) while nobody uses the keyboard or mouse, so for unattended
 test runs set `"IdleMinutes": 120` in that settings file.
+
+**Native AOT** (since 2026-11-28). `dotnet publish src/Worklapse.App -p:PublishProfile=Linux` (on Linux) or
+`-p:PublishProfile=FolderProfile` (on Windows) compiles Worklapse ahead of time; it takes about a minute. On Linux it links
+with gcc (`CppCompilerAndLinker` in the profile; clang isn't needed), on Windows with Visual Studio's C++ workload, the
+tools the native library needs already; it can't cross-compile between the OSes. `IsAotCompatible` on the libraries and
+`PublishAot` on the app make trimming and AOT problems build warnings; a publish should have none. What that means
+for the code:
+
+- **Database calls** go through Dapper's API but are generated at build time by Dapper.AOT (`DapperAot.cs` in Core,
+  Video and App). It can't fill value tuples: queries returning tuples use `QueryByPosition`
+  (`Core/Storage/PositionalQuery`), which reads columns in order as Dapper did. Row types it fills can't be private to
+  their class. Both are build errors (`.editorconfig`). It **silently** leaves a call made inside a constructor to
+  Dapper's run-time code, which fails compiled ahead of time: make the call in a method. It sets every command's
+  transaction to the one passed to the call, so `WorklapseDatabase`'s connection hands its commands the open one.
+- **JSON** (`settings.json`) is read and written through a `JsonSerializerContext` (`SettingsJson`).
+- **COM** (UI Automation, Windows OCR) is source-generated (`[GeneratedComInterface]`, ComWrappers); the built-in COM
+  interop isn't available compiled ahead of time. VARIANTs go through `Variant`.
+- **No reflection over types** that the trimmer can't see (Avalonia's compiled bindings, CommunityToolkit's source
+  generators and the rest already avoid it).
+- **Globalization is invariant** in builds, tests and publishes alike (`InvariantGlobalization`): format dates and
+  times with explicit patterns and `CultureInfo.InvariantCulture`, and compare names with `StringComparer.OrdinalIgnoreCase`.
 
 The UI can be driven for screenshots with Windows UI Automation from PowerShell (find a button by name,
 invoke it, render the window with `PrintWindow`); icon-only buttons carry `AutomationProperties.Name`
@@ -621,6 +647,12 @@ Known gaps and caveats:
   a replug itself. Device names in a `settings.json` written before stable ids (`\\.\DISPLAY3`) no longer match
   any monitor; choose the monitors again. Stable ids change if a monitor moves to another port or GPU.
 - Small text can lag behind in the video (see Decisions).
+- Native AOT on Windows (2026-11-28): the win-x64 compile was checked on Linux (no warnings) but not linked or run. UI
+  Automation (sites) and Windows OCR now go through source-generated COM and haven't run on Windows yet; nor has the
+  Velopack installer of an AOT build.
+- Invariant globalization: times are 24-hour only, and a time typed with the Canadian "a.m."/"p.m." no longer reads
+  ("am"/"pm" do). The Settings and Day review calendars start weeks on Sunday (the invariant culture's), unlike the
+  Overview's ISO weeks.
 - Avalonia and .NET are the bulk of the remaining footprint while recording (~88 MB in all with software
   rendering, measured shortly after start); see the recorder/UI split below.
 
@@ -1040,7 +1072,8 @@ Items 1 and 2 were handed off on 2026-10-16 (that HANDOFF.md is in git history);
    main window (see 1a). Done 2026-10-20: the log file, crash reports, *Start with Windows* (in the tray when started
    that way), *Record when Worklapse starts*, the tray badge and notifications.
 6. **Packaging:** a self-contained publish with the native DLL, and an installer or zip. Done 2026-10-21: the
-   developer's FolderProfile (win-x64, self-contained, single file) works from Visual Studio and `dotnet publish`
+   developer's FolderProfile (win-x64, self-contained, single file; compiled ahead of time instead since 2026-11-28)
+   works from Visual Studio and `dotnet publish`
    (`RuntimeIdentifiers` in the App project; without it VS failed with NETSDK1047), keeps
    Worklapse.TimeSnapperReader.exe outside the bundle (and the helper ignores the win-x64 runtime VS passes to every
    project: `TreatAsLocalProperty`), leaves out the packages' native .pdb files, and
@@ -1067,8 +1100,8 @@ Items 1 and 2 were handed off on 2026-10-16 (that HANDOFF.md is in git history);
 
 A small background recorder process (capture, staging, batch encoding, a Win32 tray icon; no Avalonia)
 with the Avalonia app started only for Day review and Settings. Estimated 60–80 MB while recording,
-plus the UI's ~100–150 MB only while a window is open; a UI crash would no longer stop recording. Native
-AOT for the recorder could save another 10–20 MB. On Linux the recorder's tray icon needs a
+plus the UI's ~100–150 MB only while a window is open; a UI crash would no longer stop recording. (The whole app
+is compiled ahead of time since 2026-11-28, so the recorder would be too.) On Linux the recorder's tray icon needs a
 StatusNotifierItem implementation.
 
 ### 2. Linux (Kubuntu first) — built 2026-10-19, needs a smoke test on Kubuntu
