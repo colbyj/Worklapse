@@ -80,7 +80,7 @@ public sealed partial class RecordingViewModel : ObservableObject
         HasError = snapshot.HasError;
         ErrorText = status.Error ?? "Unknown error";
         PausedText = status.LastCapture is { } last
-            ? $"Nothing has been captured since {last.LocalDateTime:t}."
+            ? $"Nothing has been captured since {last.LocalDateTime:HH:mm}."
             : "Nothing has been captured yet.";
         DeletedContentLeft = snapshot.DeletedContentLeft;
         EncodingProblem = snapshot.EncodingProblem;

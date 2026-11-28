@@ -116,13 +116,13 @@ internal sealed class BrowserSiteReader : IDisposable
         IUIAutomationCondition chromiumAddressBar, firefoxAddressBar, chromiumRootView, visibleDocument;
         try
         {
-            automation = (IUIAutomation)new CUIAutomation();
-            chromiumAddressBar = automation.CreatePropertyCondition(Uia.ClassNamePropertyId, "OmniboxViewViews");
-            firefoxAddressBar = automation.CreatePropertyCondition(Uia.AutomationIdPropertyId, "urlbar-input");
-            chromiumRootView = automation.CreatePropertyCondition(Uia.ClassNamePropertyId, "BrowserRootView");
+            automation = Uia.Create();
+            chromiumAddressBar = automation.PropertyCondition(Uia.ClassNamePropertyId, Variant.From("OmniboxViewViews"));
+            firefoxAddressBar = automation.PropertyCondition(Uia.AutomationIdPropertyId, Variant.From("urlbar-input"));
+            chromiumRootView = automation.PropertyCondition(Uia.ClassNamePropertyId, Variant.From("BrowserRootView"));
             visibleDocument = automation.CreateAndCondition(
-                automation.CreatePropertyCondition(Uia.ControlTypePropertyId, Uia.DocumentControlTypeId),
-                automation.CreatePropertyCondition(Uia.IsOffscreenPropertyId, false));
+                automation.PropertyCondition(Uia.ControlTypePropertyId, Variant.From(Uia.DocumentControlTypeId)),
+                automation.PropertyCondition(Uia.IsOffscreenPropertyId, Variant.From(false)));
         }
         catch (COMException)
         {
@@ -183,8 +183,8 @@ internal sealed class BrowserSiteReader : IDisposable
                     // The address bar is quick to read (its element is remembered), but it doesn't always show
                     // the address: while it has the focus it may hold a search being typed, and Firefox shows
                     // the search terms instead on a search engine's results page. Then the page itself says.
-                    if (window.AddressBar.GetCurrentPropertyValue(Uia.HasKeyboardFocusPropertyId) is not true
-                        && SiteDomain.FromAddressBar(window.AddressBar.GetCurrentPropertyValue(Uia.ValueValuePropertyId) as string) is { } site)
+                    if (window.AddressBar.Property(Uia.HasKeyboardFocusPropertyId) is not true
+                        && SiteDomain.FromAddressBar(window.AddressBar.Property(Uia.ValueValuePropertyId) as string) is { } site)
                         return site;
                     return PageSite(hwnd);
                 }
@@ -216,9 +216,9 @@ internal sealed class BrowserSiteReader : IDisposable
                 var isPrivate = false;
                 if (browser == Browser.Chromium && root.FindFirst(Uia.TreeScopeDescendants, chromiumRootView) is { } view)
                 {
-                    var name = view.GetCurrentPropertyValue(Uia.NamePropertyId) as string ?? "";
+                    var name = view.Property(Uia.NamePropertyId) as string ?? "";
                     isPrivate = name.EndsWith("(Incognito)", StringComparison.Ordinal) || name.EndsWith("(InPrivate)", StringComparison.Ordinal);
-                    Marshal.ReleaseComObject(view);
+                    Com.Release(view);
                 }
 
                 if (_windows.Count >= CachedWindows)
@@ -227,7 +227,7 @@ internal sealed class BrowserSiteReader : IDisposable
             }
             finally
             {
-                Marshal.ReleaseComObject(root);
+                Com.Release(root);
             }
         }
 
@@ -243,23 +243,23 @@ internal sealed class BrowserSiteReader : IDisposable
                     return null;
                 try
                 {
-                    return SiteDomain.FromAddressBar(document.GetCurrentPropertyValue(Uia.ValueValuePropertyId) as string);
+                    return SiteDomain.FromAddressBar(document.Property(Uia.ValueValuePropertyId) as string);
                 }
                 finally
                 {
-                    Marshal.ReleaseComObject(document);
+                    Com.Release(document);
                 }
             }
             finally
             {
-                Marshal.ReleaseComObject(root);
+                Com.Release(root);
             }
         }
 
         void Forget(nint hwnd)
         {
             if (_windows.Remove(hwnd, out var window))
-                Marshal.ReleaseComObject(window.AddressBar);
+                Com.Release(window.AddressBar);
         }
     }
 

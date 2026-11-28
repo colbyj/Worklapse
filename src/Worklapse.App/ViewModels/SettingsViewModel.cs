@@ -370,9 +370,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     private static string LearnsFrom(string dataFolder)
     {
         using var db = WorklapseDatabase.Open(dataFolder);
-        var (blocks, days) = db.Connection.QuerySingle<(long Blocks, long Days)>("""
+        var (blocks, days) = db.Connection.QueryByPosition<(long Blocks, long Days)>("""
             SELECT count(*), count(DISTINCT date(start_ms / 1000, 'unixepoch', 'localtime')) FROM project_spans WHERE project_id IS NOT NULL;
-            """);
+            """, r => (r.GetInt64(0), r.GetInt64(1))).Single();
         return blocks == 0 ? "Nothing yet: it learns from time you set to a project by hand"
             : $"Time you set by hand: {blocks:N0} {(blocks == 1 ? "block" : "blocks")} over {days:N0} {(days == 1 ? "day" : "days")}";
     }

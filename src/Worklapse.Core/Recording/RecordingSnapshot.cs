@@ -37,7 +37,7 @@ public sealed record RecordingSnapshot(RecorderStatus Status, bool IsPaused, str
     public string DetailText(WorklapseSettings settings) => IsResuming ? "" : Status.State switch
     {
         RecorderState.Starting or RecorderState.Recording => DescribeMode(settings),
-        RecorderState.Paused => Status.LastCapture is { } at ? $"since {at.LocalDateTime:t}" : "",
+        RecorderState.Paused => Status.LastCapture is { } at ? $"since {at.LocalDateTime:HH:mm}" : "",
         RecorderState.Idle => $"no input for {settings.IdleMinutes}+ minutes",
         RecorderState.Excluded => "an excluded app or site has the focus",
         _ => "",

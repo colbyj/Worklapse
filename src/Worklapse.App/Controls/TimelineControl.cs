@@ -524,16 +524,11 @@ public sealed class TimelineControl : ThemedControl
 
     private double Time(double x) => ShownStart + Math.Clamp((x - Gutter) / LaneWidth, 0, 1) * (ShownEnd - ShownStart);
 
-    /// <summary>"9 AM" or "09:00", following the user's clock format.</summary>
-    internal static string HourLabel(int hour)
-    {
-        var time = DateTime.Today.AddHours(hour % 24);
-        var culture = CultureInfo.CurrentCulture;
-        return culture.DateTimeFormat.ShortTimePattern.Contains('H') ? time.ToString("HH:mm", culture) : time.ToString("h tt", culture);
-    }
+    /// <summary>"09:00".</summary>
+    internal static string HourLabel(int hour) => $"{hour % 24:00}:00";
 
-    /// <summary>A grid line's label: the hour as <see cref="HourLabel"/>, or the time with its minutes in the user's format.</summary>
+    /// <summary>A grid line's label: "09:00", "09:30".</summary>
     private static string TickLabel(double seconds) => seconds % 3600 == 0
         ? HourLabel((int)Math.Floor(seconds / 3600))
-        : DateTime.Today.AddSeconds(seconds).ToString("t", CultureInfo.CurrentCulture);
+        : DateTime.Today.AddSeconds(seconds).ToString("HH:mm", CultureInfo.InvariantCulture);
 }

@@ -392,7 +392,7 @@ public sealed partial class OverviewViewModel(SettingsStore settings, Suggestion
     /// <summary>Seconds since the midnight the day's date begins with, as the timelines measure time.</summary>
     private static double Seconds(DateTimeOffset midnight, DateTimeOffset time) => (time - midnight).TotalSeconds;
 
-    private static string Clock(DateTimeOffset time) => time.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+    private static string Clock(DateTimeOffset time) => time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
     private static string Hm(TimeSpan time) => ProjectTimes.Hm(time);
 

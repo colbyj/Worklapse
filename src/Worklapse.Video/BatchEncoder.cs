@@ -69,8 +69,7 @@ public sealed class BatchEncoder : IDisposable
         var db = WorklapseDatabase.Open(dataFolder);
         try
         {
-            foreach (var id in db.Connection.Query<long>("SELECT id FROM segments WHERE state = $staged ORDER BY id;",
-                         new { staged = (int)SegmentState.Staged }))
+            foreach (var id in StagedSegments(db))
                 Add(new Job(JobKind.Encode, id));
         }
         catch
@@ -83,6 +82,10 @@ public sealed class BatchEncoder : IDisposable
         _thread = new Thread(() => Run(db)) { Name = "Worklapse batch encoder", IsBackground = true, Priority = ThreadPriority.BelowNormal };
         _thread.Start();
     }
+
+    // Outside the constructor: Dapper.AOT doesn't generate code for calls made in one.
+    private static IEnumerable<long> StagedSegments(WorklapseDatabase db) =>
+        db.Connection.Query<long>("SELECT id FROM segments WHERE state = $staged ORDER BY id;", new { staged = (int)SegmentState.Staged });
 
     /// <summary>Raised on the encoder thread after a segment has been encoded and its staging file removed.</summary>
     public event EventHandler<long>? SegmentEncoded;
@@ -370,8 +373,9 @@ public sealed class BatchEncoder : IDisposable
     /// </summary>
     private bool Encode(WorklapseDatabase db, long segmentId, CancellationToken cancel)
     {
-        var segment = db.Connection.Query<(string Path, int Width, int Height, int Quality, long State, long Format)>(
-            "SELECT path, width, height, quality, state, format FROM segments WHERE id = $id;", new { id = segmentId }).AsList();
+        var segment = db.Connection.QueryByPosition<(string Path, int Width, int Height, int Quality, long State, long Format)>(
+            "SELECT path, width, height, quality, state, format FROM segments WHERE id = $id;",
+            r => (r.GetString(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt64(4), r.GetInt64(5)), ("id", segmentId));
         if (segment is not [var (relative, width, height, quality, state, formatNumber)])
             return false; // deleted meanwhile
         if (state != (int)SegmentState.Staged)
@@ -380,9 +384,9 @@ public sealed class BatchEncoder : IDisposable
         if (format != FrameFormat.Video)
             return FinishImage(db, segmentId, relative);
 
-        var frames = db.Connection.Query<(int Index, long Offset, int Length)>(
+        var frames = db.Connection.QueryByPosition<(int Index, long Offset, int Length)>(
             "SELECT frame_index, file_offset, length FROM segment_frames WHERE segment_id = $id ORDER BY frame_index;",
-            new { id = segmentId }).AsList();
+            r => (r.GetInt32(0), r.GetInt64(1), r.GetInt32(2)), ("id", segmentId));
 
         // The recorder only adds references to the segment it is writing, and a segment is encoded once it is
         // closed, so frames unreferenced now stay that way and can be left out. Deletes queued it for that;

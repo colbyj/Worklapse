@@ -23,8 +23,8 @@ internal static partial class SpaceReclaimer
     /// <summary>The queued segment to look at next, leaving out <paramref name="skip"/>; null when there is none.</summary>
     public static (long SegmentId, long Generation)? NextQueued(WorklapseDatabase db, IReadOnlySet<long> skip)
     {
-        foreach (var queued in db.Connection.Query<(long SegmentId, long Generation)>(
-                     "SELECT segment_id, generation FROM reclaim_queue ORDER BY segment_id;", buffered: false))
+        foreach (var queued in db.Connection.QueryByPosition<(long SegmentId, long Generation)>(
+                     "SELECT segment_id, generation FROM reclaim_queue ORDER BY segment_id;", r => (r.GetInt64(0), r.GetInt64(1))))
         {
             if (!skip.Contains(queued.SegmentId))
                 return queued;
@@ -155,7 +155,7 @@ internal static partial class SpaceReclaimer
                 DELETE FROM dead_segment_files WHERE path = $newPath;
                 INSERT OR IGNORE INTO dead_segment_files (path) VALUES ($oldPath);
                 """,
-                new { @new = rebuiltId, old = segment.Id, generation, newPath = relative, oldPath = segment.Path });
+                new SwitchParameters(rebuiltId, segment.Id, generation, relative, segment.Path));
             transaction.Commit();
         }
         afterStep?.Invoke("switched");
@@ -208,20 +208,34 @@ internal static partial class SpaceReclaimer
 
     private readonly record struct SegmentFrame(int Index, long Offset, int Length);
 
+    /// <summary>
+    /// The parameters of moving the references over to a rebuilt segment. A type of their own rather than an anonymous
+    /// one: Dapper.AOT's generated code can't name an anonymous type's member <c>new</c>. Internal, not private, for
+    /// that code to read.
+    /// </summary>
+    internal readonly record struct SwitchParameters(
+        [property: DbValue(Name = "new")] long New,
+        [property: DbValue(Name = "old")] long Old,
+        [property: DbValue(Name = "generation")] long Generation,
+        [property: DbValue(Name = "newPath")] string NewPath,
+        [property: DbValue(Name = "oldPath")] string OldPath);
+
     private sealed record Segment(long Id, long MonitorId, string Path, int Width, int Height, int Quality, long CreatedMs, SegmentState State)
     {
         public static Segment? Load(WorklapseDatabase db, long id)
         {
-            var row = db.Connection.Query<(long MonitorId, string Path, int Width, int Height, int Quality, long CreatedMs, long State)>(
-                "SELECT monitor_id, path, width, height, quality, created_ms, state FROM segments WHERE id = $id;", new { id }).AsList();
+            var row = db.Connection.QueryByPosition<(long MonitorId, string Path, int Width, int Height, int Quality, long CreatedMs, long State)>(
+                "SELECT monitor_id, path, width, height, quality, created_ms, state FROM segments WHERE id = $id;",
+                r => (r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetInt64(5), r.GetInt64(6)), ("id", id));
             return row is [var r]
                 ? new Segment(id, r.MonitorId, r.Path, r.Width, r.Height, r.Quality, r.CreatedMs, (SegmentState)r.State)
                 : null;
         }
 
         public List<SegmentFrame> LoadFrames(WorklapseDatabase db) =>
-            db.Connection.Query<(int Index, long Offset, int Length)>(
-                "SELECT frame_index, file_offset, length FROM segment_frames WHERE segment_id = $id ORDER BY frame_index;", new { id = Id })
+            db.Connection.QueryByPosition<(int Index, long Offset, int Length)>(
+                "SELECT frame_index, file_offset, length FROM segment_frames WHERE segment_id = $id ORDER BY frame_index;",
+                r => (r.GetInt32(0), r.GetInt64(1), r.GetInt32(2)), ("id", Id))
             .Select(f => new SegmentFrame(f.Index, f.Offset, f.Length)).ToList();
     }
 }

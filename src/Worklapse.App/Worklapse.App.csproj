@@ -9,6 +9,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/worklapse.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- No ICU (about 31 MB resident): the invariant culture everywhere, dates as yyyy-MM-dd, times on a 24-hour clock,
+         names sorted ordinally ignoring case. In every build, not only a publish, so what runs while developing is what ships. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Published compiled ahead of time (Native AOT): no JIT, and the code is mapped from the executable, so the
+         kernel can drop and reload it like any file. Here rather than in the publish profiles so that every restore
+         includes the compiler (Visual Studio publishes without restoring) and every build warns of trimming and AOT
+         problems. Builds and tests still run on the JIT. -->
+    <PublishAot>true</PublishAot>
     <!-- Every restore includes the publish profile's runtime: Visual Studio publishes without restoring for it, and
          fails (NETSDK1047) after an ordinary build's restore. Unlike RuntimeIdentifier, doesn't change the build. -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
@@ -29,6 +37,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Dapper.AOT" />
     <PackageReference Include="FluentIcons.Avalonia" />
     <PackageReference Include="Velopack" />
   </ItemGroup>
@@ -52,12 +61,17 @@
     <None Include="../../THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
-  <!-- A publish leaves out the debug symbols NuGet packages ship for their native libraries (libSkiaSharp.pdb and
-       libHarfBuzzSharp.pdb: ~105 MB). Worklapse's own .pdb files stay, for line numbers in crash reports. -->
-  <Target Name="RemoveNativePackageSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+  <!-- A publish leaves out debug symbols: those NuGet packages ship for their native libraries (libSkiaSharp.pdb and
+       libHarfBuzzSharp.pdb: ~105 MB), and the managed ones, which code compiled ahead of time doesn't use (a crash's
+       stack trace names its methods without them, with no line numbers). The executable's own native symbols
+       (Worklapse.dbg on Linux, Worklapse.pdb on Windows: ~100 MB) stay in bin/Release/net10.0/<runtime>/native, to
+       look a crash's addresses up in. -->
+  <PropertyGroup>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+  <Target Name="RemoveSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
-                             Condition="'%(ResolvedFileToPublish.AssetType)' == 'native' and '%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
     </ItemGroup>
   </Target>
 

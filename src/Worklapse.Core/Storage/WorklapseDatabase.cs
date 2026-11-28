@@ -14,13 +14,6 @@ public sealed class WorklapseDatabase : IDisposable
     public const string FileName = "worklapse.db";
     private const int SchemaVersion = 16;
 
-    /// <summary>How Dapper reads and writes rows: snake_case columns fill PascalCase members, and days are yyyy-MM-dd text.</summary>
-    static WorklapseDatabase()
-    {
-        DefaultTypeMap.MatchNamesWithUnderscores = true;
-        SqlMapper.AddTypeHandler(new DayHandler());
-    }
-
     private WorklapseDatabase(string dataFolder, SqliteConnection connection)
     {
         DataFolder = dataFolder;
@@ -33,7 +26,7 @@ public sealed class WorklapseDatabase : IDisposable
     public static WorklapseDatabase Open(string dataFolder)
     {
         Directory.CreateDirectory(dataFolder);
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        var connection = new OpenTransactionConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(dataFolder, FileName),
             Mode = SqliteOpenMode.ReadWriteCreate,
@@ -65,6 +58,29 @@ public sealed class WorklapseDatabase : IDisposable
     public SqliteTransaction BeginTransaction() => Connection.BeginTransaction();
 
     public void Dispose() => Connection.Dispose();
+
+    /// <summary>
+    /// A connection whose commands run in its open transaction unless given another, as Dapper's do: Dapper leaves a
+    /// new command the transaction its connection gave it, but Dapper.AOT's generated code sets the command's
+    /// transaction to the one passed to the call (none, here), and SQLite then refuses to run a command outside the
+    /// open transaction.
+    /// </summary>
+    private sealed class OpenTransactionConnection(string connectionString) : SqliteConnection(connectionString)
+    {
+        public override SqliteCommand CreateCommand() =>
+            new OpenTransactionCommand { Connection = this, CommandTimeout = DefaultTimeout, Transaction = Transaction };
+
+        public SqliteTransaction? OpenTransaction => Transaction;
+    }
+
+    private sealed class OpenTransactionCommand : SqliteCommand
+    {
+        public override SqliteTransaction? Transaction
+        {
+            get => base.Transaction;
+            set => base.Transaction = value ?? (Connection as OpenTransactionConnection)?.OpenTransaction;
+        }
+    }
 
     /// <summary>
     /// Brings the schema up to date. The recorder and the UI open their own connections, often at the same moment, so the
@@ -468,7 +484,9 @@ public sealed class WorklapseDatabase : IDisposable
 /// <summary>A local date as the database keeps it: yyyy-MM-dd text, which sorts and compares in day order.</summary>
 internal sealed class DayHandler : SqlMapper.TypeHandler<DateOnly>
 {
-    public override DateOnly Parse(object value) => DateOnly.ParseExact((string)value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public override DateOnly Parse(object value) => ParseText((string)value);
+
+    public static DateOnly ParseText(string text) => DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     public override void SetValue(IDbDataParameter parameter, DateOnly value)
     {

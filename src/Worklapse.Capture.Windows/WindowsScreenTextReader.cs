@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Runtime.Versioning;
 using Worklapse.Core.Platform;
 
@@ -10,7 +11,7 @@ namespace Worklapse.Capture.Windows;
 /// net10.0.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsScreenTextReader : IScreenTextReader
+public sealed partial class WindowsScreenTextReader : IScreenTextReader
 {
     private readonly uint _maxDimension;
 
@@ -25,17 +26,17 @@ public sealed class WindowsScreenTextReader : IScreenTextReader
         try
         {
             WinRT.InitializeThread();
-            var statics = WinRT.Factory<IOcrEngineStatics>(WinRT.OcrEngineClass);
+            var statics = WinRT.Factory<IOcrEngineStatics>(WinRT.OcrEngineClass, IOcrEngineStatics.Iid);
             try
             {
                 if (statics.TryCreateFromUserProfileLanguages() is not { } engine)
                     return null;
-                Marshal.ReleaseComObject(engine);
+                Com.Release(engine);
                 return new WindowsScreenTextReader(statics.GetMaxImageDimension());
             }
             finally
             {
-                Marshal.ReleaseComObject(statics);
+                Com.Release(statics);
             }
         }
         catch (Exception e) when (e is COMException or TypeLoadException or EntryPointNotFoundException)
@@ -44,12 +45,14 @@ public sealed class WindowsScreenTextReader : IScreenTextReader
         }
     }
 
-    public string Read(byte[] gray, int width, int height)
+    public unsafe string Read(byte[] gray, int width, int height)
     {
         if (width > _maxDimension || height > _maxDimension)
             return "";
         var engine = _engines.Value!;
-        var buffer = engine.Buffers.CreateFromByteArray((uint)(width * height), gray);
+        IBuffer buffer;
+        fixed (byte* pixels = gray)
+            buffer = engine.Buffers.CreateFromByteArray((uint)(width * height), pixels);
         ISoftwareBitmap? bitmap = null;
         IOcrResultOperation? operation = null;
         IOcrResult? result = null;
@@ -67,10 +70,7 @@ public sealed class WindowsScreenTextReader : IScreenTextReader
         {
             // Released now rather than by the finalizer: a bitmap holds a copy of the picture.
             foreach (var wrapper in new object?[] { result, operation, bitmap, buffer })
-            {
-                if (wrapper is not null)
-                    Marshal.ReleaseComObject(wrapper);
-            }
+                Com.Release(wrapper);
         }
     }
 
@@ -80,12 +80,12 @@ public sealed class WindowsScreenTextReader : IScreenTextReader
         public Engine()
         {
             WinRT.InitializeThread();
-            var statics = WinRT.Factory<IOcrEngineStatics>(WinRT.OcrEngineClass);
+            var statics = WinRT.Factory<IOcrEngineStatics>(WinRT.OcrEngineClass, IOcrEngineStatics.Iid);
             Ocr = statics.TryCreateFromUserProfileLanguages()
                 ?? throw new InvalidOperationException("Windows OCR can't read any of the user's languages.");
-            Marshal.ReleaseComObject(statics);
-            Bitmaps = WinRT.Factory<ISoftwareBitmapStatics>(WinRT.SoftwareBitmapClass);
-            Buffers = WinRT.Factory<ICryptographicBufferStatics>(WinRT.CryptographicBufferClass);
+            Com.Release(statics);
+            Bitmaps = WinRT.Factory<ISoftwareBitmapStatics>(WinRT.SoftwareBitmapClass, ISoftwareBitmapStatics.Iid);
+            Buffers = WinRT.Factory<ICryptographicBufferStatics>(WinRT.CryptographicBufferClass, ICryptographicBufferStatics.Iid);
         }
 
         public IOcrEngine Ocr { get; }
@@ -97,8 +97,8 @@ public sealed class WindowsScreenTextReader : IScreenTextReader
     /// The handler told when a reading ends, from a thread of Windows' choosing. Its event isn't disposed: Windows may
     /// still be inside <see cref="Invoke"/> when the wait returns.
     /// </summary>
-    [ComVisible(true)]
-    private sealed class Completion : IOcrResultCompletedHandler
+    [GeneratedComClass]
+    private sealed partial class Completion : IOcrResultCompletedHandler, IAgileObject
     {
         private readonly ManualResetEventSlim _done = new();
 

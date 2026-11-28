@@ -35,24 +35,14 @@ public readonly record struct Period(PeriodKind Kind, DateOnly Start)
         : kind == PeriodKind.Month ? Containing(PeriodKind.Month, Start.AddDays(3))
         : Containing(PeriodKind.Week, Start.AddDays((4 - (int)Start.DayOfWeek + 7) % 7));
 
-    /// <summary>"12 – 18 October 2026", "28 Sep – 4 Oct 2026", or "October 2026".</summary>
-    public string Text
-    {
-        get
-        {
-            var culture = CultureInfo.CurrentCulture;
-            if (Kind == PeriodKind.Month)
-                return Start.ToString("MMMM yyyy", culture);
-            var last = End.AddDays(-1);
-            return Start.Month == last.Month ? $"{Start.Day} – {last.ToString("d MMMM yyyy", culture)}"
-                : Start.Year == last.Year ? $"{Start.ToString("d MMM", culture)} – {last.ToString("d MMM yyyy", culture)}"
-                : $"{Start.ToString("d MMM yyyy", culture)} – {last.ToString("d MMM yyyy", culture)}";
-        }
-    }
+    /// <summary>"2026-10-12 – 2026-10-18", or "October 2026".</summary>
+    public string Text => Kind == PeriodKind.Month
+        ? Start.ToString("MMMM yyyy", CultureInfo.InvariantCulture)
+        : $"{Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} – {End.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
 
     /// <summary>"Week 42" (ISO week) or "October".</summary>
     public string Title => Kind == PeriodKind.Month
-        ? Start.ToString("MMMM", CultureInfo.CurrentCulture)
+        ? Start.ToString("MMMM", CultureInfo.InvariantCulture)
         : $"Week {WeekNumber(Start)}";
 
     /// <summary>"This Week" or "This Month", for the button that goes there.</summary>

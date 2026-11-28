@@ -577,7 +577,7 @@ public sealed partial class ProjectsViewModel(TimeSpan maxCaptureLength) : Obser
         project.MatchesHeading = $"Titles matched by “{selected.Trimmed}”";
         project.Matches = _titles
             .Where(t => current.Matches(t.App, t.Title))
-            .OrderByDescending(t => t.Recorded).ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+            .OrderByDescending(t => t.Recorded).ThenBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
             .Select(t => new TitleMatchRow(t.App, t.Title, DurationText.Of(t.Recorded),
                 deciding.Match(t.App, t.Title) is { } winner && winner.ProjectId != own ? _projects[(int)winner.ProjectId] : null))
             .ToList();
@@ -654,10 +654,10 @@ public sealed partial class ProjectsViewModel(TimeSpan maxCaptureLength) : Obser
         for (var i = choices.Count - 1; i >= 1; i--)
             if (!items.Contains(choices[i]))
                 choices.RemoveAt(i);
-        foreach (var item in items.Where(i => !choices.Contains(i)).OrderBy(name, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var item in items.Where(i => !choices.Contains(i)).OrderBy(name, StringComparer.OrdinalIgnoreCase))
         {
             var at = 1;
-            while (at < choices.Count && StringComparer.CurrentCultureIgnoreCase.Compare(name(choices[at]), name(item)) <= 0)
+            while (at < choices.Count && StringComparer.OrdinalIgnoreCase.Compare(name(choices[at]), name(item)) <= 0)
                 at++;
             choices.Insert(at, item);
         }
@@ -668,8 +668,8 @@ public sealed partial class ProjectsViewModel(TimeSpan maxCaptureLength) : Obser
         var entries = new List<ProjectsEntry>();
         IEnumerable<ProjectItem> Visible(CategoryItem category) => _projects
             .Where(p => p.Category == category && (ShowArchived || !p.Archived))
-            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase);
-        foreach (var category in _categories.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase))
+            .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var category in _categories.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
         {
             entries.Add(category);
             entries.AddRange(Visible(category));
@@ -692,7 +692,7 @@ public sealed partial class ProjectsViewModel(TimeSpan maxCaptureLength) : Obser
 
     private static string UniqueName(string name, IEnumerable<string> taken)
     {
-        var used = taken.ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var used = taken.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!used.Contains(name))
             return name;
         for (var i = 2; ; i++)

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Worklapse.Core.History;
 using Worklapse.Core.Projects;
 
@@ -27,20 +26,11 @@ public class PeriodTests
     [Fact]
     public void TextsNameTheRange()
     {
-        var culture = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-            Assert.Equal("12 – 18 October 2026", Period.Containing(PeriodKind.Week, new DateOnly(2026, 10, 14)).Text);
-            Assert.Equal("28 Sep – 4 Oct 2026", Period.Containing(PeriodKind.Week, new DateOnly(2026, 10, 1)).Text);
-            Assert.Equal("29 Dec 2025 – 4 Jan 2026", Period.Containing(PeriodKind.Week, new DateOnly(2026, 1, 1)).Text);
-            Assert.Equal("Week 1", Period.Containing(PeriodKind.Week, new DateOnly(2026, 1, 1)).Title);
-            Assert.Equal("October 2026", Period.Containing(PeriodKind.Month, new DateOnly(2026, 10, 14)).Text);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = culture;
-        }
+        Assert.Equal("2026-10-12 – 2026-10-18", Period.Containing(PeriodKind.Week, new DateOnly(2026, 10, 14)).Text);
+        Assert.Equal("2026-09-28 – 2026-10-04", Period.Containing(PeriodKind.Week, new DateOnly(2026, 10, 1)).Text);
+        Assert.Equal("2025-12-29 – 2026-01-04", Period.Containing(PeriodKind.Week, new DateOnly(2026, 1, 1)).Text);
+        Assert.Equal("Week 1", Period.Containing(PeriodKind.Week, new DateOnly(2026, 1, 1)).Title);
+        Assert.Equal("October 2026", Period.Containing(PeriodKind.Month, new DateOnly(2026, 10, 14)).Text);
     }
 
     [Fact]

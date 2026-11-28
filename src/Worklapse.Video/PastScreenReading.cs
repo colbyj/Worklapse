@@ -211,7 +211,8 @@ public static class PastScreenReading
     private readonly record struct Unread(long Id, FrameRef Frame, PixelRect Window);
 
     /// <summary>A row of <see cref="FindUnread"/>'s query: <c>X</c> and <c>Y</c> are the monitor's, <c>Width</c> and <c>Height</c> the picture's.</summary>
-    private sealed record UnreadRow
+    /// <remarks>Internal, not private: Dapper.AOT's generated code fills it.</remarks>
+    internal sealed record UnreadRow
     {
         public long Id { get; init; }
         public long SegmentId { get; init; }

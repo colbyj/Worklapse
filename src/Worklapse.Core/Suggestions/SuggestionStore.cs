@@ -72,19 +72,23 @@ public sealed class SuggestionStore(WorklapseDatabase db)
     /// </summary>
     public StoredDay Get(DateTimeOffset start, DateTimeOffset end)
     {
-        var range = new { start = start.ToUnixTimeMilliseconds(), end = end.ToUnixTimeMilliseconds() };
-        var stretches = db.Connection.Query<(long Id, long Start, long End, long Project, double Confidence, long? LeastSure, string Evidence, long State)>("""
+        (string, object?)[] range = [("start", start.ToUnixTimeMilliseconds()), ("end", end.ToUnixTimeMilliseconds())];
+        var stretches = db.Connection.QueryByPosition<(long Id, long Start, long End, long Project, double Confidence, long? LeastSure, string Evidence, long State)>("""
             SELECT id, start_ms, end_ms, project_id, confidence, least_sure_ms, evidence, state FROM suggestions
             WHERE start_ms >= $start AND start_ms < $end ORDER BY start_ms, id;
-            """, range)
+            """,
+            r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetDouble(4), r.GetInt64OrNull(5), r.GetString(6), r.GetInt64(7)),
+            range)
             .Select(r => new StoredSuggestion(r.Id, Time(r.Start), Time(r.End), r.Project, r.Confidence, Time(r.LeastSure ?? r.Start),
                 r.Evidence.Split(' ', StringSplitOptions.RemoveEmptyEntries), (SuggestionState)r.State))
             .ToList();
 
-        var breaks = db.Connection.Query<(long Id, long Start, long End, long Before, long After, long? CountedTo, long State)>("""
+        var breaks = db.Connection.QueryByPosition<(long Id, long Start, long End, long Before, long After, long? CountedTo, long State)>("""
             SELECT id, start_ms, end_ms, before_project, after_project, counted_to, state FROM suggestion_breaks
             WHERE start_ms >= $start AND start_ms < $end ORDER BY start_ms, id;
-            """, range)
+            """,
+            r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64OrNull(5), r.GetInt64(6)),
+            range)
             .Select(r => new StoredBreak(r.Id, Time(r.Start), Time(r.End), r.Before, r.After, r.CountedTo, (SuggestionState)r.State))
             .ToList();
         return new StoredDay(stretches, breaks);

@@ -1,0 +1,6 @@
+# Database calls that Dapper.AOT can't generate code for fall back to Dapper's own, which generates code at run time and
+# fails compiled ahead of time. Its notes for those are errors here: tuple results (use QueryByPosition) and types
+# private to their class.
+[*.cs]
+dotnet_diagnostic.DAP013.severity = error
+dotnet_diagnostic.DAP017.severity = error

@@ -22,6 +22,7 @@ This software is based in part on the work of the Independent JPEG Group.
   SQLitePCLRaw 2.1.13                Worklapse.exe           Apache-2.0
   Microsoft.Data.Sqlite 10.0.13      Worklapse.exe           MIT
   Dapper 2.1.89                      Worklapse.exe           Apache-2.0
+  Dapper.AOT 1.1.0                   Worklapse.exe           Apache-2.0
   CommunityToolkit.Mvvm 8.4.2        Worklapse.exe           MIT
   FluentIcons.Avalonia 2.1.344       Worklapse.exe           MIT
   Fluent UI System Icons             Worklapse.exe           MIT
@@ -4812,6 +4813,13 @@ Copyright 2019 Stack Exchange, Inc. Licensed under the Apache License, Version 2
 
 
 ================================================================================
+Dapper.AOT 1.1.0 (https://github.com/DapperLib/DapperAOT)
+================================================================================
+
+Copyright Marc Gravell, 2021 onwards. Licensed under the Apache License, Version 2.0 (full text at the end of this file).
+
+
+================================================================================
 CommunityToolkit.Mvvm 8.4.2 (https://github.com/CommunityToolkit/dotnet)
 ================================================================================
 
@@ -5991,7 +5999,7 @@ Copyright notice:
 
 
 ================================================================================
-Apache License, Version 2.0 (Dapper, SQLitePCLRaw)
+Apache License, Version 2.0 (Dapper, Dapper.AOT, SQLitePCLRaw)
 ================================================================================
 
 

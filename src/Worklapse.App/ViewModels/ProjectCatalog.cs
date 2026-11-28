@@ -31,8 +31,8 @@ public sealed record ProjectCatalog(IReadOnlyDictionary<long, Project> Projects,
     public IEnumerable<(Category? Category, List<long> Projects)> ByCategory(IEnumerable<long> projects) =>
         projects.GroupBy(CategoryOf)
             .OrderBy(g => g.Key is null)
-            .ThenBy(g => g.Key?.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => (g.Key, g.OrderBy(NameOf, StringComparer.CurrentCultureIgnoreCase).ToList()));
+            .ThenBy(g => g.Key?.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Key, g.OrderBy(NameOf, StringComparer.OrdinalIgnoreCase).ToList()));
 
     /// <summary>A category's colour; projects without a category share the default one.</summary>
     public static IBrush BrushOf(Category? category) => ProjectColors.Brush(category?.Color ?? ProjectStore.DefaultColor);

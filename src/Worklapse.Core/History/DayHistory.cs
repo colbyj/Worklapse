@@ -158,7 +158,7 @@ public sealed record SpanSummary(TimeSpan Length, TimeSpan Active, TimeSpan OnTa
 
             void Add(ProgramKey key) => times[key] = times.GetValueOrDefault(key) + length;
         }
-        return times.Select(t => (t.Key, t.Value)).OrderByDescending(t => t.Value).ThenBy(t => t.Key.Name).ToList();
+        return times.Select(t => (t.Key, t.Value)).OrderByDescending(t => t.Value).ThenBy(t => t.Key.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>

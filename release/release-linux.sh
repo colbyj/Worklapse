@@ -8,8 +8,8 @@
 # There's no signing on Linux.
 #
 # Needs: vpk 1.2.0 (dotnet tool install -g vpk --version 1.2.0, the same version as the Velopack package), curl,
-# python3, the native library's build tools (see native/README.md), and a GitHub token that can write the repository's
-# contents in WORKLAPSE_GITHUB_TOKEN.
+# python3, the native library's build tools (see native/README.md; the Native AOT compile links with the same gcc), and
+# a GitHub token that can write the repository's contents in WORKLAPSE_GITHUB_TOKEN.
 #
 # Usage: release/release-linux.sh [--no-upload | --test]
 #   --no-upload  Stops after packing, leaving the release in src/Worklapse.App/bin/velopack-linux to try out.
@@ -129,7 +129,6 @@ fi
 rm -rf "$publish_folder"
 dotnet publish "$project" -p:PublishProfile=Linux
 
-# vpk leaves out .pdb files by default; Worklapse's own give crash reports their line numbers. (?!) matches nothing.
 vpk pack \
     --packId "$pack_id" \
     --packVersion "$version" \
@@ -139,7 +138,6 @@ vpk pack \
     --packAuthors 'Colby Johanson' \
     --channel "$channel" \
     --icon "$app_folder/Assets/worklapse.png" \
-    --exclude '(?!)' \
     --outputDir "$release_folder"
 
 if $no_upload; then

@@ -152,7 +152,7 @@ public sealed partial class ProgramsViewModel : ObservableObject
 
     /// <summary>The names of the apps and sites linked to <paramref name="project"/> in the dialog.</summary>
     public IEnumerable<string> LinkedTo(ProjectItem project) =>
-        _all.Where(r => r.Project == project).Select(r => r.Name).Order(StringComparer.CurrentCultureIgnoreCase);
+        _all.Where(r => r.Project == project).Select(r => r.Name).Order(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A project deleted on the Projects page: whatever was linked to it no longer is.</summary>
     public void Unlink(ProjectItem project)
@@ -204,10 +204,14 @@ public sealed partial class ProgramsViewModel : ObservableObject
 
     partial void OnFilterChanged(string value) => Refresh();
 
+    /// <summary>Text by <see cref="StringComparer.OrdinalIgnoreCase"/>, as the names are sorted; anything else as itself.</summary>
+    private static readonly Comparer<object> SortKeys = Comparer<object>.Create((a, b) =>
+        a is string x && b is string y ? StringComparer.OrdinalIgnoreCase.Compare(x, y) : Comparer<object>.Default.Compare(a, b));
+
     private void Refresh()
     {
         var filter = Filter.Trim();
-        IEnumerable<ProgramRow> rows = filter.Length == 0 ? _all : _all.Where(r => r.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase));
+        IEnumerable<ProgramRow> rows = filter.Length == 0 ? _all : _all.Where(r => r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
         Func<ProgramRow, object> key = Sort switch
         {
             ProgramSort.OnTask => r => r.OnTask,
@@ -219,8 +223,8 @@ public sealed partial class ProgramsViewModel : ObservableObject
             ProgramSort.Project => r => r.Project.IsNone ? "" : r.Project.Name,
             _ => r => r.Recorded,
         };
-        var ordered = Descending ? rows.OrderByDescending(key) : rows.OrderBy(key);
-        Rows = ordered.ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var ordered = Descending ? rows.OrderByDescending(key, SortKeys) : rows.OrderBy(key, SortKeys);
+        Rows = ordered.ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
         var apps = _all.Count(r => r.Program.Kind == ProgramKind.App);
         var sites = _all.Count - apps;

@@ -7,8 +7,9 @@ namespace Worklapse.Video;
 public sealed record EncoderCommand(string FileName, IReadOnlyList<string> Arguments)
 {
     /// <summary>
-    /// The running executable started with <see cref="EncoderWorker.Argument"/>: the single-file Worklapse, or the dotnet
-    /// host and the app's assembly when it runs through that (dotnet Worklapse.dll, dotnet run).
+    /// The running executable started with <see cref="EncoderWorker.Argument"/>: Worklapse itself (compiled ahead of time
+    /// when published), or the dotnet host and the app's assembly when it runs through that (dotnet Worklapse.dll,
+    /// dotnet run).
     /// </summary>
     public static EncoderCommand ThisExecutable()
     {

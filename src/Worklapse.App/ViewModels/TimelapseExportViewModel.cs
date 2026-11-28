@@ -50,7 +50,7 @@ public sealed partial class TimelapseExportViewModel : ObservableObject
         // A selection made before asking is most likely what to export.
         _isSelection = source.Selection is not null;
         _isWholeDay = !_isSelection;
-        Title = $"Export Timelapse — {source.Day.Day.ToString("D", CultureInfo.CurrentCulture)}";
+        Title = $"Export Timelapse — {source.Day.Day.ToString("dddd yyyy-MM-dd", CultureInfo.InvariantCulture)}";
         UpdateProjects();
     }
 
