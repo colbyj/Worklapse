@@ -48,11 +48,11 @@ public sealed class ScreenWordStore(WorklapseDatabase db)
 
     /// <summary>The words of every capture from start up to (not including) end that was read, by capture id.</summary>
     public Dictionary<long, string[]> Get(DateTimeOffset start, DateTimeOffset end) =>
-        db.Connection.Query<(long CaptureId, string Words)>("""
+        db.Connection.QueryByPosition<(long CaptureId, string Words)>("""
             SELECT w.capture_id, w.words FROM screen_words w JOIN captures c ON c.id = w.capture_id
             WHERE c.ts_ms >= $start AND c.ts_ms < $end;
             """,
-            new { start = start.ToUnixTimeMilliseconds(), end = end.ToUnixTimeMilliseconds() })
+            r => (r.GetInt64(0), r.GetString(1)), ("start", start.ToUnixTimeMilliseconds()), ("end", end.ToUnixTimeMilliseconds()))
         .ToDictionary(r => r.CaptureId, r => r.Words.Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>
@@ -129,7 +129,8 @@ public sealed class ScreenWordStore(WorklapseDatabase db)
     }
 
     /// <summary>A capture with what decides whether its screen may be read, as <see cref="Forbidden"/> asks for it.</summary>
-    private sealed record ReadingRow
+    /// <remarks>Internal, not private: Dapper.AOT's generated code fills it.</remarks>
+    internal sealed record ReadingRow
     {
         public long Id { get; init; }
         public long TsMs { get; init; }

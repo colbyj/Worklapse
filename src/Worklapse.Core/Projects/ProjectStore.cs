@@ -170,11 +170,12 @@ public sealed class ProjectStore(WorklapseDatabase db)
 
     /// <summary>The ranges set by hand that overlap start..end, in time order (not clipped).</summary>
     public List<ProjectSpan> GetSpans(DateTimeOffset start, DateTimeOffset end) =>
-        db.Connection.Query<(long Start, long End, long? Project)>("""
+        db.Connection.QueryByPosition<(long Start, long End, long? Project)>("""
             SELECT start_ms, end_ms, project_id FROM project_spans
             WHERE start_ms < $end AND end_ms > $start ORDER BY start_ms;
             """,
-            new { start = start.ToUnixTimeMilliseconds(), end = end.ToUnixTimeMilliseconds() })
+            r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64OrNull(2)),
+            ("start", start.ToUnixTimeMilliseconds()), ("end", end.ToUnixTimeMilliseconds()))
         .Select(r => new ProjectSpan(DateTimeOffset.FromUnixTimeMilliseconds(r.Start), DateTimeOffset.FromUnixTimeMilliseconds(r.End), r.Project))
         .ToList();
 
@@ -214,8 +215,9 @@ public sealed class ProjectStore(WorklapseDatabase db)
     /// <summary>Removes s..e from the ranges set by hand, keeping the parts of them outside it.</summary>
     private void CutOut(long s, long e)
     {
-        var overlapping = db.Connection.Query<(long Start, long End, long? Project)>(
-            "DELETE FROM project_spans WHERE start_ms < $e AND end_ms > $s RETURNING start_ms, end_ms, project_id;", new { s, e }).AsList();
+        var overlapping = db.Connection.QueryByPosition<(long Start, long End, long? Project)>(
+            "DELETE FROM project_spans WHERE start_ms < $e AND end_ms > $s RETURNING start_ms, end_ms, project_id;",
+            r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64OrNull(2)), ("s", s), ("e", e));
         foreach (var span in overlapping)
         {
             if (span.Start < s)
@@ -252,7 +254,8 @@ public sealed class ProjectStore(WorklapseDatabase db)
 
     /// <summary>The day notes from <paramref name="from"/> up to (not including) <paramref name="to"/>.</summary>
     public Dictionary<DateOnly, string> GetDayNotes(DateOnly from, DateOnly to) =>
-        db.Connection.Query<(DateOnly Day, string Text)>("SELECT day, text FROM day_notes WHERE day >= $from AND day < $to;", new { from, to })
+        db.Connection.QueryByPosition<(DateOnly Day, string Text)>("SELECT day, text FROM day_notes WHERE day >= $from AND day < $to;",
+                r => (r.GetDay(0), r.GetString(1)), ("from", from), ("to", to))
             .ToDictionary(n => n.Day, n => n.Text);
 
     /// <summary>Sets a day's note; an empty text removes it.</summary>
@@ -266,8 +269,9 @@ public sealed class ProjectStore(WorklapseDatabase db)
 
     /// <summary>Time logged from <paramref name="from"/> up to (not including) <paramref name="to"/>.</summary>
     public List<LoggedTime> GetLogged(DateOnly from, DateOnly to) =>
-        db.Connection.Query<(DateOnly Day, long ProjectId, long Minutes)>(
-            "SELECT day, project_id, logged_min FROM timesheet WHERE day >= $from AND day < $to ORDER BY day, project_id;", new { from, to })
+        db.Connection.QueryByPosition<(DateOnly Day, long ProjectId, long Minutes)>(
+            "SELECT day, project_id, logged_min FROM timesheet WHERE day >= $from AND day < $to ORDER BY day, project_id;",
+            r => (r.GetDay(0), r.GetInt64(1), r.GetInt64(2)), ("from", from), ("to", to))
         .Select(r => new LoggedTime(r.Day, r.ProjectId, TimeSpan.FromMinutes(r.Minutes)))
         .ToList();
 

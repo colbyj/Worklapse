@@ -248,8 +248,9 @@ public sealed class FrameProvider : IDisposable
         /// <summary>The segment; null if it doesn't exist (any more).</summary>
         public static SegmentRow? Load(WorklapseDatabase db, long id)
         {
-            var row = db.Connection.Query<(long MonitorId, string Path, long State, long Format, int Width, int Height)>(
-                "SELECT monitor_id, path, state, format, width, height FROM segments WHERE id = $id;", new { id }).AsList();
+            var row = db.Connection.QueryByPosition<(long MonitorId, string Path, long State, long Format, int Width, int Height)>(
+                "SELECT monitor_id, path, state, format, width, height FROM segments WHERE id = $id;",
+                r => (r.GetInt64(0), r.GetString(1), r.GetInt64(2), r.GetInt64(3), r.GetInt32(4), r.GetInt32(5)), ("id", id));
             return row is [var r] ? new SegmentRow(id, r.MonitorId, r.Path, (SegmentState)r.State, (FrameFormat)r.Format, r.Width, r.Height) : null;
         }
     }
@@ -400,9 +401,9 @@ public sealed class FrameProvider : IDisposable
                 || (SegmentState)current != _state)
                 throw new InvalidOperationException($"Segment {SegmentId} changed state; reopen it.");
 
-            _frames = _db.Connection.Query<(int Index, long Offset, int Length)>(
+            _frames = _db.Connection.QueryByPosition<(int Index, long Offset, int Length)>(
                 "SELECT frame_index, file_offset, length FROM segment_frames WHERE segment_id = $segmentId ORDER BY frame_index;",
-                new { segmentId }).AsList();
+                r => (r.GetInt32(0), r.GetInt64(1), r.GetInt32(2)), ("segmentId", segmentId));
         }
 
         private int PositionOf(int frameIndex)

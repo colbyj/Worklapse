@@ -29,9 +29,10 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
     /// <summary>Local days that have at least one capture, oldest first.</summary>
     public IReadOnlyList<DateOnly> GetDays() =>
         // Local day of each capture, using the offset recorded with it.
-        db.Connection.Query<DateOnly>("""
+        // As text: Dapper.AOT applies the day's type handler to a row's members, not to a whole row.
+        db.Connection.Query<string>("""
             SELECT DISTINCT date((ts_ms / 1000) + utc_offset_min * 60 - $dayStart, 'unixepoch') FROM captures ORDER BY 1;
-            """, new { dayStart = (long)dayStart.ToTimeSpan().TotalSeconds }).AsList();
+            """, new { dayStart = (long)dayStart.ToTimeSpan().TotalSeconds }).Select(DayHandler.ParseText).ToList();
 
     public DayHistory LoadDay(DateOnly day)
     {
@@ -39,11 +40,11 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
 
         var frames = new Dictionary<long, List<MonitorFrame>>();
         var monitorIds = new HashSet<long>();
-        var frameRows = db.Connection.Query<(long CaptureId, long MonitorId, long SegmentId, int FrameIndex)>("""
+        var frameRows = db.Connection.QueryByPosition<(long CaptureId, long MonitorId, long SegmentId, int FrameIndex)>("""
             SELECT f.capture_id, f.monitor_id, f.segment_id, f.frame_index
             FROM frames f JOIN captures c ON c.id = f.capture_id
             WHERE c.ts_ms >= $start AND c.ts_ms < $end;
-            """, new { start = startMs, end = endMs });
+            """, r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt32(3)), ("start", startMs), ("end", endMs));
         foreach (var row in frameRows)
         {
             if (!frames.TryGetValue(row.CaptureId, out var list))
@@ -54,10 +55,10 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
 
         // Layouts are shared: captures with the same monitors attached get the same list.
         var layouts = new Dictionary<long, IReadOnlyList<long>>();
-        var layoutRows = db.Connection.Query<(long Id, string Monitors)>("""
+        var layoutRows = db.Connection.QueryByPosition<(long Id, string Monitors)>("""
             SELECT id, monitors FROM layouts
             WHERE id IN (SELECT layout_id FROM captures WHERE ts_ms >= $start AND ts_ms < $end);
-            """, new { start = startMs, end = endMs });
+            """, r => (r.GetInt64(0), r.GetString(1)), ("start", startMs), ("end", endMs));
         foreach (var row in layoutRows)
         {
             var ids = row.Monitors.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse).ToArray();
@@ -104,8 +105,9 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
                 TaskMark: row.TaskMark));
         }
 
-        var monitors = monitorIds.Count == 0 ? [] : db.Connection.Query<(long Id, string DeviceName, int X, int Y, int Width, int Height, bool IsPrimary)>(
-                $"SELECT id, device_name, x, y, width, height, is_primary FROM monitors WHERE id IN ({string.Join(",", monitorIds)}) ORDER BY id;")
+        var monitors = monitorIds.Count == 0 ? [] : db.Connection.QueryByPosition<(long Id, string DeviceName, int X, int Y, int Width, int Height, bool IsPrimary)>(
+                $"SELECT id, device_name, x, y, width, height, is_primary FROM monitors WHERE id IN ({string.Join(",", monitorIds)}) ORDER BY id;",
+                r => (r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetInt32(5), r.GetBoolean(6)))
             .Select(m => new MonitorRecord(m.Id, m.DeviceName, new PixelRect(m.X, m.Y, m.Width, m.Height), m.IsPrimary))
             .ToList();
 
@@ -293,7 +295,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
     /// counted as in <see cref="GetPrograms"/>: what window title rules can match.
     /// </summary>
     public List<TitleUsage> GetTitles(TimeSpan maxCaptureLength) =>
-        db.Connection.Query<(string App, string Title, long Ms)>("""
+        db.Connection.QueryByPosition<(string App, string Title, long Ms)>("""
             WITH spans AS (
                 SELECT app_id, window_title, kind, pending_delete,
                        min(coalesce(lead(ts_ms) OVER (ORDER BY ts_ms, id) - ts_ms, $max), $max) AS ms
@@ -302,7 +304,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
             FROM spans s JOIN apps a ON a.id = s.app_id
             WHERE s.kind = 0 AND s.pending_delete = 0 AND s.window_title <> ''
             GROUP BY a.exe_name, s.window_title;
-            """, new { max = (long)maxCaptureLength.TotalMilliseconds })
+            """, r => (r.GetString(0), r.GetString(1), r.GetInt64(2)), ("max", (long)maxCaptureLength.TotalMilliseconds))
             .Select(r => new TitleUsage(r.App, r.Title, TimeSpan.FromMilliseconds(r.Ms)))
             .ToList();
 
@@ -318,8 +320,9 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         return (start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds());
     }
 
-    // Rows as the queries above return them; Dapper fills these by column name.
-    private sealed record CaptureRow
+    // Rows as the queries above return them; Dapper fills these by column name. Internal, not private: Dapper.AOT's
+    // generated code fills them.
+    internal sealed record CaptureRow
     {
         public long Id { get; init; }
         public long TsMs { get; init; }
@@ -341,7 +344,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         public bool? TaskMark { get; init; }
     }
 
-    private sealed record SampleRow
+    internal sealed record SampleRow
     {
         public long TsMs { get; init; }
         public int UtcOffsetMin { get; init; }
@@ -353,7 +356,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         public string? WindowTitle { get; init; }
     }
 
-    private sealed record ProgramRow
+    internal sealed record ProgramRow
     {
         public int Kind { get; init; }
         public required string Name { get; init; }
