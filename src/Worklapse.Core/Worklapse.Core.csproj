@@ -11,6 +11,11 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 
+  <!-- The tray icon's pictures, drawn by tools/TrayIconRenderer (see TrayIcons). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Tray/Icons/*.ico" LogicalName="Worklapse.Core.Tray.Icons.%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Worklapse.Tests" />
   </ItemGroup>

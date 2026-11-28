@@ -606,7 +606,7 @@ public class ReclaimTests
     }
 
     /// <summary>A gradient with a moving bar and some fine detail, different for each index.</summary>
-    private static byte[] Image(int index)
+    internal static byte[] Image(int index)
     {
         var pixels = new byte[Width * Height * 4];
         for (var y = 0; y < Height; y++)
@@ -708,7 +708,7 @@ public class ReclaimTests
     }
 
     /// <summary>One monitor recorded into a test folder, a capture every 10 s from 09:00.</summary>
-    private sealed class Recording : IDisposable
+    internal sealed class Recording : IDisposable
     {
         public Recording()
         {
@@ -766,10 +766,10 @@ public class ReclaimTests
         }
 
         /// <summary>Runs a batch encoder on the folder until it has nothing left to do, as on the next start.</summary>
-        public void Reclaim(Action<string>? afterStep = null)
+        public void Reclaim(Action<string>? afterStep = null, EncoderCommand? encoderProcess = null)
         {
             Exception? failed = null;
-            using var encoder = new BatchEncoder(Folder.Path, afterStep);
+            using var encoder = new BatchEncoder(Folder.Path, afterStep, encoderProcess);
             encoder.ReclaimFailed += (_, e) => failed = e.Error;
             encoder.EncodingFailed += (_, e) => failed = e.Error;
             Assert.True(encoder.WaitUntilIdle(Timeout));

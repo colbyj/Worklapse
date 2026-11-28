@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Dapper;
-using Worklapse.Core.Imaging;
 using Worklapse.Core.Storage;
 
 namespace Worklapse.Video;
@@ -38,8 +37,9 @@ internal static partial class SpaceReclaimer
     /// costs a little quality, but deleted frames must not stay on disk), and takes it off the queue unless it
     /// was queued again meanwhile. Returns the rebuilt segment, still staged, for the caller to encode.
     /// </summary>
+    /// <param name="restage">Decodes into the new staging file (in the encoder process, or here); it can be cancelled.</param>
     /// <param name="afterStep">Called after each step that a crash could follow ("staged", "switched"); for tests.</param>
-    public static long? Reclaim(WorklapseDatabase db, long segmentId, long generation, CancellationToken cancel,
+    public static long? Reclaim(WorklapseDatabase db, long segmentId, long generation, Func<RestageJob, List<FramePlace>> restage,
         Action<string>? afterStep = null)
     {
         var segment = Segment.Load(db, segmentId);
@@ -64,7 +64,7 @@ internal static partial class SpaceReclaimer
             Dequeue(db, segmentId, generation);
             return null;
         }
-        return Rebuild(db, segment, frames, referenced, generation, cancel, afterStep);
+        return Rebuild(db, segment, frames, referenced, generation, restage, afterStep);
     }
 
     /// <summary>The frame indexes of a segment that some capture still shows.</summary>
@@ -117,7 +117,7 @@ internal static partial class SpaceReclaimer
         db.Connection.ExecuteScalar<long?>("PRAGMA wal_checkpoint(TRUNCATE);") == 0; // the first column is 1 when it couldn't finish
 
     private static long Rebuild(WorklapseDatabase db, Segment segment, List<SegmentFrame> frames, HashSet<int> referenced,
-        long generation, CancellationToken cancel, Action<string>? afterStep)
+        long generation, Func<RestageJob, List<FramePlace>> restage, Action<string>? afterStep)
     {
         // Listed as dead until the switch below, so a crash while it's being written leaves nothing behind.
         var relative = RebuiltPath(db, segment.Path);
@@ -125,29 +125,14 @@ internal static partial class SpaceReclaimer
 
         // Decode into a staging file first and encode it afterwards, so the decoder (up to ~145 MB) and the
         // encoder (~200 MB) are never open at the same time. Staging is lossless: the one re-encode is the only loss.
-        var written = new List<(int Index, long Offset, int Length)>(referenced.Count);
         var last = frames.FindLastIndex(f => referenced.Contains(f.Index));
-        using (var ivf = new FileStream(Path.Combine(db.DataFolder, segment.Path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        using (var decoder = new Av1Decoder(threads: 1))
-        using (var writer = new StagingWriter(StagingFile.PathFor(Path.Combine(db.DataFolder, relative)), segment.Width, segment.Height))
-        {
-            var frame = new byte[I420.Size(segment.Width, segment.Height)];
-            var buffer = Array.Empty<byte>();
-            for (var i = 0; i <= last; i++)
-            {
-                cancel.ThrowIfCancellationRequested();
-                var (index, offset, length) = (frames[i].Index, frames[i].Offset, frames[i].Length);
-                // Frames depend on the ones before them, so the ones being dropped are decoded too.
-                decoder.Decode(IvfReader.ReadFrame(ivf, offset, length, ref buffer));
-                if (!referenced.Contains(index))
-                    continue;
-                if ((decoder.Width, decoder.Height) != (segment.Width, segment.Height))
-                    throw new InvalidDataException($"Segment {segment.Id} frame {index} is {decoder.Width}×{decoder.Height}, not {segment.Width}×{segment.Height}.");
-                decoder.CopyI420(frame);
-                var (stagedOffset, stagedLength) = writer.WriteFrame(frame, IvfReader.ReadTimestamp(ivf, offset));
-                written.Add((index, stagedOffset, stagedLength));
-            }
-        }
+        var upToLast = frames.Take(last + 1).ToList();
+        var staged = restage(new RestageJob(Path.Combine(db.DataFolder, segment.Path), StagingFile.PathFor(Path.Combine(db.DataFolder, relative)),
+            segment.Width, segment.Height, upToLast.Select(f => (f.Index, new FramePlace(f.Offset, f.Length), referenced.Contains(f.Index))).ToList()));
+        var kept = upToLast.Where(f => referenced.Contains(f.Index)).ToList();
+        if (staged.Count != kept.Count)
+            throw new InvalidDataException($"Segment {segment.Id}: {staged.Count} frames staged, not {kept.Count}.");
+        var written = kept.Select((f, i) => (f.Index, staged[i].Offset, staged[i].Length)).ToList();
         afterStep?.Invoke("staged");
 
         long rebuiltId;

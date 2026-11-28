@@ -44,8 +44,17 @@ public sealed unsafe class Av1Encoder : IDisposable
         }
     }
 
-    /// <summary>libaom options applied to every encoder unless others are given.</summary>
-    public static IReadOnlyDictionary<string, string> DefaultOptions { get; } = new Dictionary<string, string>();
+    /// <summary>
+    /// libaom options applied to every encoder unless others are given. Both tools cost memory for nothing measurable
+    /// on screen content (PROJECT.md, Benchmarks): intra block copy builds a hash of every block position for each key
+    /// frame of screen content (~90 MB at 1920×1080, ~200 MB at 3440×1440, the encoder's peak), and global motion a
+    /// pyramid of each frame. Without them a 15-minute segment is 0–0.3% smaller and about as sharp (PSNR within 0.02 dB).
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> DefaultOptions { get; } = new Dictionary<string, string>
+    {
+        ["enable-intrabc"] = "0",
+        ["enable-global-motion"] = "0",
+    };
 
     public int Width { get; }
     public int Height { get; }

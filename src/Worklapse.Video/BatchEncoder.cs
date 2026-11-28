@@ -11,6 +11,12 @@ namespace Worklapse.Video;
 /// (a crash, or quitting before encoding finished) are queued when it starts. An image needs no encoding: it is
 /// marked finished (or deleted, if its capture was deleted while the recorder could still show it).
 /// <para>
+/// Given an <see cref="EncoderCommand"/>, libaom runs in a separate process (<see cref="EncoderProcess"/>), started for
+/// each burst of work and ended when the queue drains, so its memory goes back to the OS and a crash in it is reported
+/// as a failed encode. The database stays here; the process only turns one file into another. Without one, as in most
+/// tests, the same work runs on the thread.
+/// </para>
+/// <para>
 /// The same thread removes deleted captures' frames from disk (see <see cref="SpaceReclaimer"/>), one segment
 /// per job between encodes: on <see cref="RequestReclaim"/>, and when it starts, for deletes made before a
 /// crash or quit.
@@ -18,13 +24,18 @@ namespace Worklapse.Video;
 /// </summary>
 public sealed class BatchEncoder : IDisposable
 {
-    /// <summary>Threads per encoder. Few, so a batch doesn't compete much with what the user is doing.</summary>
+    /// <summary>
+    /// Threads per encoder. Few, so a batch doesn't compete much with what the user is doing. Fewer doesn't use less
+    /// memory: one thread took ~7% more and twice as long (PROJECT.md, Benchmarks).
+    /// </summary>
     internal const int EncoderThreads = 2;
 
     /// <summary>How soon to try again when a file to delete was open in another program.</summary>
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
 
     private readonly Action<string>? _rebuildStepHook;
+    private readonly EncoderCommand? _encoderCommand;
+    private EncoderProcess? _process; // encoder thread only; running during a burst of work
     private readonly BlockingCollection<Job> _queue = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
@@ -41,15 +52,17 @@ public sealed class BatchEncoder : IDisposable
     // moment between the queue and the thread where the encoder looks idle with work still to do.
     private int _jobs;
 
-    public BatchEncoder(string dataFolder)
-        : this(dataFolder, rebuildStepHook: null)
+    /// <param name="encoderProcess">How to start the process libaom runs in; null runs it on the encoder thread.</param>
+    public BatchEncoder(string dataFolder, EncoderCommand? encoderProcess = null)
+        : this(dataFolder, rebuildStepHook: null, encoderProcess)
     {
     }
 
     /// <param name="rebuildStepHook">Called after each step of a rebuild that a crash could follow; lets tests stop there.</param>
-    internal BatchEncoder(string dataFolder, Action<string>? rebuildStepHook)
+    internal BatchEncoder(string dataFolder, Action<string>? rebuildStepHook, EncoderCommand? encoderProcess = null)
     {
         _rebuildStepHook = rebuildStepHook;
+        _encoderCommand = encoderProcess;
         _retry = new Timer(_ => RequestReclaim());
         // Opened here and handed to the thread, so a database that can't be opened fails the constructor (the recorder
         // reports that and tries again) instead of the thread, where an exception would end the process.
@@ -152,8 +165,9 @@ public sealed class BatchEncoder : IDisposable
     }
 
     /// <summary>
-    /// Stops after the frame being encoded. Segments not yet encoded stay staged and are picked up the
-    /// next time a batch encoder starts on this folder; so is space not yet reclaimed.
+    /// Stops after the frame being encoded, or at once when an encoder process is encoding it (the process is killed).
+    /// Segments not yet encoded stay staged and are picked up the next time a batch encoder starts on this folder; so
+    /// is space not yet reclaimed.
     /// </summary>
     public void Dispose()
     {
@@ -206,7 +220,10 @@ public sealed class BatchEncoder : IDisposable
                 }
                 finally
                 {
-                    // After any job this one queued (another reclaim pass, a rebuilt segment) has been counted.
+                    // The last job of a burst (any job this one queued has been counted by now): the process exits
+                    // before the encoder says it is idle, so what is released then includes it.
+                    if (Volatile.Read(ref _jobs) == 1)
+                        EndProcess();
                     if (Interlocked.Decrement(ref _jobs) == 0 && !_stop.IsCancellationRequested)
                         Idle?.Invoke(this, EventArgs.Empty);
                 }
@@ -215,6 +232,39 @@ public sealed class BatchEncoder : IDisposable
         catch (OperationCanceledException)
         {
         }
+        finally
+        {
+            EndProcess();
+        }
+    }
+
+    /// <summary>Runs a job in the encoder process (started if none is running), or here without one.</summary>
+    private List<(FramePlace Place, bool IsKey)> Run(EncodeJob job, CancellationToken cancel) =>
+        _encoderCommand is null ? job.Run(cancel) : InEncoderProcess(process => process.Run(job, cancel));
+
+    /// <inheritdoc cref="Run(EncodeJob, CancellationToken)"/>
+    private List<FramePlace> Run(RestageJob job, CancellationToken cancel) =>
+        _encoderCommand is null ? job.Run(cancel) : InEncoderProcess(process => process.Run(job, cancel));
+
+    private T InEncoderProcess<T>(Func<EncoderProcess, T> call)
+    {
+        _process ??= EncoderProcess.Start(_encoderCommand!);
+        try
+        {
+            return call(_process);
+        }
+        finally
+        {
+            // Killed by a cancel, or it crashed: the next job starts another.
+            if (_process.HasStopped || _stop.IsCancellationRequested)
+                EndProcess();
+        }
+    }
+
+    private void EndProcess()
+    {
+        _process?.Dispose();
+        _process = null;
     }
 
     private void EncodeAndReport(WorklapseDatabase db, long segmentId)
@@ -279,7 +329,7 @@ public sealed class BatchEncoder : IDisposable
         long? rebuilt;
         try
         {
-            rebuilt = SpaceReclaimer.Reclaim(db, next.SegmentId, next.Generation, _stop.Token, _rebuildStepHook);
+            rebuilt = SpaceReclaimer.Reclaim(db, next.SegmentId, next.Generation, job => Run(job, _stop.Token), _rebuildStepHook);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -321,7 +371,7 @@ public sealed class BatchEncoder : IDisposable
     /// Encodes one staged segment. Frames whose captures were all deleted while it was staged are left out,
     /// and a segment with none left is deleted. Returns false if nothing was encoded.
     /// </summary>
-    internal static bool Encode(WorklapseDatabase db, long segmentId, CancellationToken cancel)
+    private bool Encode(WorklapseDatabase db, long segmentId, CancellationToken cancel)
     {
         var segment = db.Connection.QueryByPosition<(string Path, int Width, int Height, int Quality, long State, long Format)>(
             "SELECT path, width, height, quality, state, format FROM segments WHERE id = $id;",
@@ -355,32 +405,24 @@ public sealed class BatchEncoder : IDisposable
         var tempPath = finalPath + ".tmp";
         File.Delete(tempPath);
 
+        var job = new EncodeJob(stagingPath, tempPath, width, height, quality,
+            frames.Take(last + 1).Select(f => (new FramePlace(f.Offset, f.Length), referenced.Contains(f.Index))).ToList());
         var encoded = new List<(int Index, long Offset, int Length, bool IsKey)>(referenced.Count);
         try
         {
-            using (var staging = new StagingReader(stagingPath))
-            using (var encoder = new Av1Encoder(width, height, quality, threads: EncoderThreads))
-            using (var writer = new IvfWriter(tempPath, width, height))
-            {
-                for (var i = 0; i <= last; i++)
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    var (index, offset, length) = frames[i];
-                    // Staged frames are deltas of the one before, so the ones left out are applied too.
-                    staging.Apply(offset, length);
-                    if (!referenced.Contains(index))
-                        continue;
-                    var frame = encoder.Encode(staging.Frame, staging.FramePtsMs);
-                    var position = writer.WriteFrame(staging.FramePtsMs, frame.Data.Span);
-                    encoded.Add((index, position, frame.Data.Length, frame.IsKey));
-                }
-            }
+            var written = Run(job, cancel);
+            var kept = frames.Take(last + 1).Where(f => referenced.Contains(f.Index)).ToList();
+            if (written.Count != kept.Count)
+                throw new InvalidDataException($"The encoder wrote {written.Count} frames, not {kept.Count}.");
+            for (var i = 0; i < kept.Count; i++)
+                encoded.Add((kept[i].Index, written[i].Place.Offset, written[i].Place.Length, written[i].IsKey));
 
             // The finished file replaces any partial one from an interrupted earlier attempt.
             File.Move(tempPath, finalPath, overwrite: true);
         }
         catch
         {
+            // Also what a killed or crashed encoder process left.
             File.Delete(tempPath);
             throw;
         }
