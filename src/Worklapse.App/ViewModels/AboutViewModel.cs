@@ -36,7 +36,7 @@ public sealed class AboutViewModel(AppUpdates updates)
         new("SQLite", "Public domain"),
         new("SQLitePCLRaw", "Apache-2.0"),
         new("Microsoft.Data.Sqlite", "MIT"),
-        new("Dapper", "Apache-2.0"),
+        new("Dapper and Dapper.AOT", "Apache-2.0"),
         new("CommunityToolkit.Mvvm", "MIT"),
         new("FluentIcons and Fluent UI System Icons", "MIT"),
         new("Tmds.DBus.Protocol", "MIT"),
