@@ -194,8 +194,11 @@ public sealed class ProjectClassifier
         var scores = (double[])_logPriors.Clone();
         foreach (var word in words)
         {
+            // A word no label has seen says nothing about which it belongs to, so it's left out. Counted, it wouldn't
+            // count the same for all of them: smoothed, it scores log(Smoothing) less each label's total, so it would
+            // pull toward the labels with the least history (4 nats a word between ten hours and ten minutes).
             if (!_ids.TryGetValue(word, out var id))
-                continue; // a word no label has seen counts the same for all of them
+                continue;
             var weight = Weight(word);
             for (var i = 0; i < scores.Length; i++)
                 scores[i] += weight * LogLikelihood(i, id);
