@@ -91,7 +91,8 @@ public static class TrainingSet
             if (assignment.ProjectId is { } project && optOuts.UnsuggestedProjects.Contains(project))
                 continue;
             var label = capture.OnTask ? assignment.ProjectId : null;
-            yield return new TrainingExample(CaptureWords.Of(capture, screenWords?.Invoke(capture.Id)), label, seconds[i]);
+            yield return new TrainingExample(new CaptureText(capture.AppName, capture.Site, capture.WindowTitle, screenWords?.Invoke(capture.Id)),
+                label, seconds[i]);
         }
     }
 
@@ -108,14 +109,14 @@ public static class TrainingSet
         {
             if (project.Archived || optOuts.UnsuggestedProjects.Contains(project.Id))
                 continue;
-            var words = CaptureWords.Of(null, null, project.Name);
+            List<CaptureText> texts = [new(null, null, project.Name)];
             foreach (var rule in rulesByProject[project.Id])
-                words.AddRange(CaptureWords.Of(rule.App, null, rule.Text));
+                texts.Add(new CaptureText(rule.App, null, rule.Text));
             foreach (var program in programsByProject[project.Id])
-                words.AddRange(program.Program.Kind == ProgramKind.App
-                    ? CaptureWords.Of(program.Program.Name, null, null)
-                    : CaptureWords.Of(null, program.Program.Name, null));
-            yield return new TrainingExample(words, project.Id, StarterSeconds);
+                texts.Add(program.Program.Kind == ProgramKind.App
+                    ? new CaptureText(program.Program.Name, null, null)
+                    : new CaptureText(null, program.Program.Name, null));
+            yield return new TrainingExample(texts, project.Id, StarterSeconds);
         }
     }
 

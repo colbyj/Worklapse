@@ -41,6 +41,7 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
 | Processes | **Two kinds of process from one executable** (built 2026-11-28; see *The host and the window process*): the **host** (a normal start: tray, recorder, encoder child, updates; never starts Avalonia) and the **window process** (`Worklapse --ui`), started by the host when a window is wanted and gone when its last window closes. | What the windows touch (code, Skia and font caches, GC space) stays resident in a long-lived process and no collection gives it back; an exit does. Measured on Linux: the tray-only host is ~90 MB resident instead of ~122 MB at start, and ~87–92 MB instead of ~160 MB after the window has been open. A window crash no longer stops recording. |
 | Onboarding | **Built 2026-11-24** after a pilot user was lost. A **welcome window** (`WelcomeWindow`) opens over the main window at the first start that isn't a login start (`WelcomeShown` in `settings.json`; existing installs see it once too) and from the rail's question mark: three pages, *Welcome* (what is recorded, that it stays local, the tray and the rail's pause button), *Choose what's recorded* (Settings' Recording tab itself, the shared `RecordingSettings` control, on its own `SettingsViewModel`; there's no Cancel, so closing the window applies it) and *How a day goes* (projects and links, Day review's select → Set Project / Mark for Deletion / Suggestions, Time Log and Timesheet, with Set Up Projects… opening Settings on Projects). Each view (Overview, Day review, Timesheet) has a **tip bar** under its tool bar (`HintBar`, `Hints`) until it's closed (`DismissedHints`); the welcome window's last page can bring them back. While the welcome window is open, Settings brings it to the front instead of opening (two dialogs would apply settings over each other). | Developer, 2026-11-24: both a welcome window and tips in each view; the Recording settings shown in the welcome window must not be a second copy (DRY). |
 | Compiling and globalization | **Native AOT and invariant globalization** (2026-11-28). Both OSes publish one executable compiled ahead of time (`PublishAot` in `Worklapse.App.csproj`), not a single-file JIT bundle; builds and tests still run on the JIT. No ICU: dates are shown as yyyy-MM-dd, times on a 24-hour clock, weekday and month names in English, and names sort ordinally ignoring case, whatever the user's locale. | Worklapse sits in the tray all day; on Linux at about 400 MB. AOT has no JIT, no executable-memory double mapping and no private memory for generated code: the code is file-backed, so the kernel can evict it. ICU was about 31 MB resident. Measured headless on Linux, same code, right after start: tray only 112 → 56 MB resident, with the Overview open on real data ~980 → ~860 MB. The developer chose ISO dates everywhere. |
+| The suggestion classifier on disk | **Saved in the data folder as `classifier.bin`** (2026-11-29), with the key it was trained under; a window process reads it when the key matches exactly and otherwise trains and saves again. Only the classifier: each day's worked-out stamps stay in memory. The key (`SuggestionEngine.Key`) is the in-memory cache's staleness rule, made exact where it wasn't and now surviving between window processes; see *Suggestions* in SUGGESTIONS.md. A file, not a table: the host writes the database every few seconds, and a 7–20 MB blob rewritten after every change of the labels would grow the WAL by as much each time, hold the write lock while it's written, and leave the database that much bigger (`secure_delete` also zeroes the old copy's pages); the file is written to a temporary file and renamed over the old one. Hand-written, little-endian, with a checksum, so Windows and Linux read each other's in a shared data folder. Unreadable or damaged: trained again (logged once). Training counts words by id: one lookup per word through a reused buffer, no string per word. | Every window process trained again: 3–4 s and ~1.4 GB of allocations with the developer's year of history before its first suggestions; reading the file takes ~30 ms (see Benchmarks). The developer didn't want per-day state kept. |
 
 ### Benchmarks behind these choices (4 monitors: 3440×1440, 2560×1600, 2×1920×1080)
 
@@ -93,6 +94,27 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
   period or a day's suggestions are done (42–74 ms each). Forcing another collection after that changes nothing. Of the
   ~130 MB on the Overview: GC regions 43 (the classifier ~20: 235k distinct words), the executable 32, malloc and other
   anonymous ~36, Skia, fonts and other files ~20.
+- The suggestion classifier, words by id and saved (2026-11-29, a copy of the developer's database taken that day: 52
+  labelled days, 632 ranges set by hand, 458k captures with screen words; 6 labels). Training alone, a scratch program
+  (JIT, Release, `SuggestionEngine.Classifier` on a new engine, three runs): before 3.7–3.8 s, 1384 MB allocated, the
+  classifier 30.7 MB live; words by id 3.1 s, 757 MB, 23.6 MB; read from `classifier.bin` (7.1 MB) instead, ~30 ms and
+  28 MB allocated, 20.9 MB live. Saving takes ~20 ms. What training still allocates is mostly the screen words split into
+  a string each (`ScreenWordStore.Get`). Every capture's probabilities on 67 days and every suggestion on them were
+  bit for bit the same as before, and `LeaveOneDayOut` with the words in the database gave the same table (all days:
+  rules 46.5%, guessed 91.8%, filled 89.4%). The key takes ~120 ms each time a day is worked out, ~85 ms of it the
+  `count(*)` over `screen_words` that was in the stamp before (a scan of the table); the labelled days' captures add ~30 ms.
+  The window process, as in the entry above (nested KWin, AOT, the same Overview → Month → Week → Day review sequence, a
+  fresh copy of the database each run; RSS in MB, two runs each; *first suggestions*: from the window process's start to
+  the Overview's first day of suggestions, *all*: to its last):
+
+  | | Overview | Month | Week | Day review | 10 min idle | peak | first suggestions | all |
+  |---|---|---|---|---|---|---|---|---|
+  | Before (5df3e7b) | 131 | 141–143 | 138–141 | 152–156 | 154–158 | 243–260 | 4.2–4.3 s | 4.8–4.9 s |
+  | Words by id | 123–127 | 139–142 | 137–139 | 150 | 152 | 224–236 | 3.5–3.6 s | 4.1–4.2 s |
+  | And saved, first open (trains, saves) | 125–126 | 136–140 | 132–136 | 144–146 | 146–148 | 235–253 | 3.6–3.7 s | 4.4–4.5 s |
+  | And saved, next open (reads it) | 118–121 | 130–135 | 125–130 | 140 | 142 | 201 | 0.5 s | 1.2–1.3 s |
+
+  The peak is still Day review's (decoders) and the views' loading, not training, once the classifier is read.
 - Encoding one segment (2026-11-28, Linux, i7-14700HX): 90 frames staged as the recorder does from the frames in
   `test-recording/` (52 and 67 distinct frames, played forwards then backwards to make 90), AV1 q40, `cpu-used` 6.
   A scratch program per run (encoding alone in a fresh process, as the encoder process does), peak private memory
@@ -255,7 +277,7 @@ mutex. Only the window process starts Avalonia, so the host never maps Skia, Har
 | Host (`Host/HostApp`, on its `CommandLoop`) | Window process (`App`, Avalonia's UI thread) |
 |---|---|
 | The recorder, the platform's services (KWin session, GDI, idle, lock, the desktop entry KWin checks), the frame sink and batch encoder (and so its encoder process), the recording state, encoding problems and deleted content left on disk, pause | Every window and view model: main window, Day review, Overview, Timesheet, Settings, welcome window, error window, exports, TimeSnapper import, Video Files |
-| The tray icon and notifications (*recording started*, *still running in the tray*) | The `SuggestionEngine` and its trained classifier |
+| The tray icon and notifications (*recording started*, *still running in the tray*) | The `SuggestionEngine` and its trained classifier (saved in the data folder, `classifier.bin`, so the next window process reads it) |
 | Update checks, downloads and installs (`Updates/AppUpdates`) | Showing the update (`UpdatesViewModel`), *Update Now* |
 | Read Past Days (`BackgroundScreenReading`; it goes on with no window) | Its progress window, through `RemotePastReading` |
 | The single-instance mutex, the socket, `--autostart`, the release pass after encodes, the crash report at start | Writing the autostart entry or Run key when Settings applies (as before; same executable) |
@@ -362,6 +384,43 @@ with the window open end both cleanly (no `-wal` left).
 `AllowSetForegroundWindow`, the window process's start and focus there, the installer's hooks and an update installed
 after the host exits. On Linux: Read Past Days through the window (Windows-only OCR), *Update Now*, Ctrl+Q (keys can't be
 sent in the nested session), and focus on a real Plasma desktop.
+
+### How the suggestion classifier is kept (built 2026-11-29)
+
+The window process's `SuggestionEngine` holds one trained `ProjectClassifier` (the design is in SUGGESTIONS.md) and
+saves it in the data folder, `classifier.bin` (`ClassifierFile`), so the next window process reads it instead of
+training again (with the developer's history: ~30 ms and 28 MB of allocations instead of seconds and ~760 MB).
+
+**When it's trained again.** Under a key (`SuggestionEngine.Key`), a summary of everything training reads; the classifier
+held in memory and the one saved are both used only while the key is exactly the same, and a key that differs means
+training again and saving over the file. It is the in-memory cache's rule as before, made exact where it wasn't, and
+now lasting between window processes. What's in it, and why:
+
+| Part | Why |
+|---|---|
+| `ProjectClassifier.Version` | Bumped whenever training or the file's format changes (constants, word rules, examples): a classifier from another version is never read. |
+| The history's identity: its first capture (id and time) and the schema version | So a `classifier.bin` beside another database isn't read. Not the folder's path: a data folder shared by Windows and Linux has a different path on each, and either OS's classifier serves both. |
+| The day start | It decides which captures make up a labelled day. |
+| `MaxCaptureLength` (from the interval) | Each example counts for its capture's length. |
+| The opt-outs passed in (projects never suggested, apps and sites that don't teach) | They decide what is left out; the database columns behind them are in the key too. |
+| The ranges set by hand, title rules, links, Learn, On-task, Read screen of apps and sites, the projects (name, archived, suggest, read screen, dates), on-task marks by hand | What every example's label and words come from. Read screen is there because turning it off deletes words training read. |
+| The labelled days' captures: count, newest id, idle marking, marks for deletion | New, deleted, idle and marked captures change the examples (before, marking a labelled day's time for deletion kept the old classifier until the window closed). |
+| Captures with screen words, in steps of 1000 (`WordsStep`) | Unchanged: as coarse as before, so Read Past Days doesn't make every window train again while it runs. |
+
+Two things are not exact, on purpose: up to 999 captures' worth of screen words can come or go without training again
+(the same rule as the in-memory cache, but now a later window process doesn't cure it either), and the current day's
+new captures count only from the next day (a labelled day still being recorded would otherwise train again every 10 s;
+marks for deletion on it count at once). Each day's worked-out stamps (`_workedOut`) are not saved: a new window process
+works each day out again once, with the classifier it read.
+
+**The file.** `WLCF`, the version, the key, then the classifier (labels, priors, totals, each word with its counts by
+label) and an XxHash64 of it; written with `BinaryWriter` (little-endian on every OS), no reflection. It is written in the
+engine's turn right after training (~20 ms for 7 MB on the developer's history), to `classifier.bin.<pid>.tmp`, flushed
+to disk and renamed over the old one, so a reader sees the old file or the new. A missing file, another version or
+another key means training again, silently; a damaged, cut-short or unreadable one too, logged once per window
+process; a file that can't be written is logged once and the classifier is kept in memory. It holds words read off
+screens, like `screen_words`: a change that deletes words (a capture deleted, Read screen turned off) changes the key,
+so the next training writes over it.
 
 ### How plugging monitors in and out is handled
 
@@ -587,8 +646,9 @@ marked for deletion are never exported. The developer chose all of this, and AV1
 
 Default data folder `%LOCALAPPDATA%\Worklapse` (Linux: `~/.local/share/Worklapse`); settings in
 `%APPDATA%\Worklapse\settings.json` (Linux: `~/.config/Worklapse`). The data folder holds
-`worklapse.db`, `video/YYYY-MM-DD/HHmmss-m<monitor>.ivf` (plus `.ivf.staging` while a segment is open) and, when
-recording images, `images/YYYY-MM-DD/HHmmss-m<monitor>.jpg` or `.webp`.
+`worklapse.db`, `video/YYYY-MM-DD/HHmmss-m<monitor>.ivf` (plus `.ivf.staging` while a segment is open), when
+recording images `images/YYYY-MM-DD/HHmmss-m<monitor>.jpg` or `.webp`, and `classifier.bin`, the trained suggestion
+classifier (see Decisions; deleting it only means the next window trains it again).
 
 SQLite schema (version 12, migrations in `WorklapseDatabase`; the project tables of 9–11 are described under 1a):
 

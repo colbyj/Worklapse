@@ -26,7 +26,8 @@ figure understates it; June 17 is the only like-for-like day.
 - Cost: Windows OCR took ~83 ms per picture on one thread (~37 ms each on four). At a 10 s capture interval, reading every
   capture is under 1% of one core. The vision model took ~1.6 s per capture (5 s at the 95th percentile) on the GPU and needs
   LM Studio running. **No language model** (decided): the classifier and OCR did better, and run anywhere.
-- Training the classifier on all labelled history takes milliseconds.
+- Training the classifier on all labelled history took milliseconds then; with a year of history and screen words it
+  takes seconds (2026-11-29: ~3 s), so it is saved (see `ProjectClassifier` below).
 
 ## Decisions
 
@@ -129,8 +130,10 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
   with Learn off, short switches inside a longer range (above). Accepted suggestions are hand-set ranges, so they count.
   Each project's name, links and title-rule texts are added as starter examples, so a new project can be suggested at all.
 - `ProjectClassifier`: multinomial naive Bayes over those words, weighted by each capture's duration; retrained from scratch
-  when Day review asks for suggestions and the labels have changed since (milliseconds; nothing persisted). Gives a probability
-  per project and for "no project".
+  when Day review asks for suggestions and what it learns from has changed since. Gives a probability per project and for
+  "no project". Words are counted by id (a word becomes a string once, when first seen), and it is saved in the data
+  folder (`classifier.bin`) under the key it was trained with, which the next window process reads instead of training
+  again: see PROJECT.md, *How the suggestion classifier is kept* (2026-11-29).
 - `BlockBuilder`: per-capture probabilities → blocks, by a Viterbi pass that charges for switching projects (cost 6 in log
   units in the POC; to tune), then the glance and split limits, then breaks and switches as parts. A block whose best
   probability is low is still offered, marked unsure.

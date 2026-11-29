@@ -2,6 +2,12 @@ using Worklapse.Core.History;
 
 namespace Worklapse.Core.Suggestions;
 
+/// <summary>What a capture's words (<see cref="CaptureWords"/>) come from: its app, site and window title, and the words read off its screen.</summary>
+public readonly record struct CaptureText(string? App, string? Site, string? Title, IReadOnlyCollection<string>? Screen = null);
+
+/// <summary>Does something with one word, prefixed (<see cref="CaptureWords"/>); the span is reused for the next one.</summary>
+internal delegate void WordAction<in TState>(TState state, ReadOnlySpan<char> word);
+
 /// <summary>
 /// The words a capture is classified by: its app, its site, the words of its window title, and the words read off its
 /// screen. Each kind is kept apart by a prefix, so "presayo" in a title and "presayo" on the screen weigh differently.
@@ -18,21 +24,35 @@ public static class CaptureWords
 
     /// <param name="screenWords">Words read off the capture's screen (<see cref="ScreenWords"/>), if any.</param>
     public static List<string> Of(CaptureRecord capture, IReadOnlyCollection<string>? screenWords = null) =>
-        Of(capture.AppName, capture.Site, capture.WindowTitle, screenWords);
+        Of(new CaptureText(capture.AppName, capture.Site, capture.WindowTitle, screenWords));
 
-    public static List<string> Of(string? app, string? site, string? title, IReadOnlyCollection<string>? screenWords = null)
+    public static List<string> Of(string? app, string? site, string? title, IReadOnlyCollection<string>? screenWords = null) =>
+        Of(new CaptureText(app, site, title, screenWords));
+
+    public static List<string> Of(CaptureText text)
     {
         var words = new List<string>();
-        if (!string.IsNullOrEmpty(app))
-            words.Add(AppPrefix + app.ToLowerInvariant());
-        if (!string.IsNullOrEmpty(site))
-            words.Add(SitePrefix + site.ToLowerInvariant());
-        foreach (var word in Split(title, MinTitleWordLength))
-            words.Add(TitlePrefix + word);
-        if (screenWords is not null)
-            foreach (var word in screenWords)
-                words.Add(ScreenPrefix + word);
+        var buffer = new char[64];
+        ForEach(text, ref buffer, words, static (list, word) => list.Add(new string(word)));
         return words;
+    }
+
+    /// <summary>
+    /// Each of the words <see cref="Of(CaptureText)"/> gives, in the same order, written into <paramref name="buffer"/>
+    /// (grown when a word needs it) instead of a string of its own: training goes over millions of them.
+    /// </summary>
+    internal static void ForEach<TState>(CaptureText text, ref char[] buffer, TState state, WordAction<TState> action)
+    {
+        if (!string.IsNullOrEmpty(text.App))
+            action(state, Prefixed(ref buffer, AppPrefix, text.App, lower: true));
+        if (!string.IsNullOrEmpty(text.Site))
+            action(state, Prefixed(ref buffer, SitePrefix, text.Site, lower: true));
+        if (text.Title is { } title)
+            for (var position = 0; NextWord(title, ref position, MinTitleWordLength, keepUnderscores: false, out var word);)
+                action(state, Prefixed(ref buffer, TitlePrefix, title.AsSpan(word), lower: true));
+        if (text.Screen is { } screen)
+            foreach (var word in screen)
+                action(state, Prefixed(ref buffer, ScreenPrefix, word, lower: false)); // lower case already
     }
 
     /// <summary>
@@ -44,20 +64,54 @@ public static class CaptureWords
     {
         if (string.IsNullOrEmpty(text))
             yield break;
+        for (var position = 0; NextWord(text, ref position, minLength, keepUnderscores, out var word);)
+            yield return text[word].ToLowerInvariant();
+    }
+
+    /// <summary>The next word of <paramref name="text"/> from <paramref name="position"/> on, as <see cref="Split"/> keeps them.</summary>
+    private static bool NextWord(string text, ref int position, int minLength, bool keepUnderscores, out Range word)
+    {
         var start = -1;
-        for (var i = 0; i <= text.Length; i++)
+        for (var i = position; i <= text.Length; i++)
         {
             var inWord = i < text.Length && (char.IsLetterOrDigit(text[i]) || keepUnderscores && text[i] == '_');
             if (inWord && start < 0)
                 start = i;
             else if (!inWord && start >= 0)
             {
-                var word = text[start..i];
+                var candidate = text.AsSpan(start, i - start);
+                if (candidate.Length >= minLength && !AllDigits(candidate))
+                {
+                    (position, word) = (i, start..i);
+                    return true;
+                }
                 start = -1;
-                if (word.Length >= minLength && !word.All(char.IsDigit))
-                    yield return word.ToLowerInvariant();
             }
         }
+        (position, word) = (text.Length + 1, default);
+        return false;
+    }
+
+    private static bool AllDigits(ReadOnlySpan<char> word)
+    {
+        foreach (var c in word)
+            if (!char.IsDigit(c))
+                return false;
+        return true;
+    }
+
+    private static ReadOnlySpan<char> Prefixed(ref char[] buffer, string prefix, ReadOnlySpan<char> word, bool lower)
+    {
+        var length = prefix.Length + word.Length;
+        if (buffer.Length < length)
+            buffer = new char[Math.Max(length, buffer.Length * 2)];
+        prefix.CopyTo(buffer);
+        var rest = buffer.AsSpan(prefix.Length, word.Length);
+        if (lower)
+            word.ToLowerInvariant(rest);
+        else
+            word.CopyTo(rest);
+        return buffer.AsSpan(0, length);
     }
 }
 

@@ -28,11 +28,13 @@ public class SuggestionTests
 
     private static int Seconds(DateTimeOffset time) => (int)(time - Noon).TotalSeconds;
 
+    private static List<string> Words(TrainingExample example) => example.Texts.SelectMany(CaptureWords.Of).ToList();
+
     private static ProjectClassifier Classifier() => ProjectClassifier.Train([
-        new(CaptureWords.Of("rider64.exe", null, "Presayo – MigrateTo1_3.sql"), Presayo, 600),
-        new(CaptureWords.Of("WindowsTerminal.exe", null, "Group label presets by printer type"), Presayo, 600),
-        new(CaptureWords.Of("WindowsTerminal.exe", null, "Improve bride-of-frankensystem performance"), Frankensystem, 600),
-        new(CaptureWords.Of("firefox.exe", "facebook.com", "Facebook"), null, 600),
+        new(new CaptureText("rider64.exe", null, "Presayo – MigrateTo1_3.sql"), Presayo, 600),
+        new(new CaptureText("WindowsTerminal.exe", null, "Group label presets by printer type"), Presayo, 600),
+        new(new CaptureText("WindowsTerminal.exe", null, "Improve bride-of-frankensystem performance"), Frankensystem, 600),
+        new(new CaptureText("firefox.exe", "facebook.com", "Facebook"), null, 600),
     ]);
 
     [Fact]
@@ -64,8 +66,8 @@ public class SuggestionTests
     {
         // The title says Frankensystem; the screen says Presayo once. The title wins.
         var classifier = ProjectClassifier.Train([
-            new(["title:frankensystem", "screen:presayo"], Frankensystem, 600),
-            new(["title:presayo", "screen:presayo"], Presayo, 600),
+            new(new CaptureText(null, null, "frankensystem", ["presayo"]), Frankensystem, 600),
+            new(new CaptureText(null, null, "presayo", ["presayo"]), Presayo, 600),
         ]);
         var probabilities = classifier.Probabilities(["title:frankensystem", "screen:presayo"]);
 
@@ -80,6 +82,51 @@ public class SuggestionTests
 
         Assert.Contains("title:presets", evidence);
         Assert.DoesNotContain("app:windowsterminal.exe", evidence); // both projects use the terminal
+    }
+
+    [Fact]
+    public void ScoresAndEvidenceAreExactlyWhatTheyWereBeforeWordsBecameIds()
+    {
+        // Recorded from the classifier that counted prefixed strings (5df3e7b), to the last bit; on a copy of the
+        // developer's history every capture's probabilities and every suggestion were the same too.
+        var classifier = ProjectClassifier.Train([
+            new(new CaptureText("rider64.exe", null, "Presayo – MigrateTo1_3.sql", ["presayo", "migrate", "label_presets", "select", "from"]), 1, 600),
+            new(new CaptureText("WindowsTerminal.exe", null, "Group label presets by printer type", ["thermal", "printer", "select"]), 1, 250),
+            new(new CaptureText("WindowsTerminal.exe", null, "Improve bride-of-frankensystem performance", ["bride", "frankensystem", "from", "the"]), 2, 610),
+            new(new CaptureText("SourceGit.exe", null, "bride-of-frankensystem ÄÖÜ 2026", ["commit", "push", "the"]), 2, 15),
+            new(new CaptureText("firefox.exe", "facebook.com", "Facebook", ["friends", "the", "printer"]), null, 600),
+            new(new CaptureText("firefox.exe", "github.com", "Pull request #12 · presayo", ["review", "presayo"]), 1, 30),
+            new([new CaptureText(null, null, "Arduino"), new CaptureText("arduino.exe", null, "servo sketch")], 3, 60),
+            new(new CaptureText("explorer.exe", null, "Downloads"), null, 0),
+        ]);
+        List<string>[] probes =
+        [
+            CaptureWords.Of("WindowsTerminal.exe", null, "Add label presets", ["select", "printer", "unknownword"]),
+            CaptureWords.Of("firefox.exe", "facebook.com", "Facebook – bride", ["the"]),
+            CaptureWords.Of("arduino.exe", null, "servo"),
+            CaptureWords.Of(null, null, null, ["nothing", "known"]),
+            CaptureWords.Of("SourceGit.exe", null, "frankensystem performance presayo", ["commit", "presayo", "frankensystem"]),
+        ];
+        long[][] probabilities =
+        [
+            [0x3FEFFFD3132A37B9, 0x3EBDF65012ED3C6D, 0x3E820F5FEBE88891, 0x3EF472E7231CCB0E],
+            [0x3E10855C64B31622, 0x3E93DAF8C62DF38B, 0x3FEFFFF700E2F251, 0x3ED0BF8239347D53],
+            [0x3ED3EB2719356510, 0x3ED7F921A7A66ED0, 0x3EF101587B4E4CFE, 0x3FEFFFC80B2AA8F6],
+            [0x3FDA038C1EBE5FC7, 0x3FD279CACA32D863, 0x3FD1BC99B7DEE436, 0x3F9C60F5F2FE39EF],
+            [0x3EF24DD0CD0EF93C, 0x3FEFE02F36093641, 0x3E82F41D7F6F774B, 0x3F6FABE284B9A4BD],
+        ];
+
+        Assert.Equal([1, 2, null, 3], classifier.Labels);
+        for (var p = 0; p < probes.Length; p++)
+            Assert.Equal(probabilities[p], classifier.Probabilities(probes[p]).Select(BitConverter.DoubleToInt64Bits));
+        // Evidence over the first probe and the last.
+        List<string>[] evidence = [probes[4], probes[0]];
+        Assert.Equal(["title:presayo", "title:label", "title:presets", "screen:select", "screen:presayo"], classifier.Evidence(evidence, 1, 8));
+        Assert.Equal(["title:frankensystem", "title:performance", "app:windowsterminal.exe", "screen:frankensystem"], classifier.Evidence(evidence, 2, 8));
+        Assert.Equal(["screen:printer"], classifier.Evidence(evidence, null, 8));
+        Assert.Equal(["app:sourcegit.exe", "screen:commit"], classifier.Evidence(evidence, 3, 8));
+        Assert.Equal(["site:facebook.com", "title:facebook", "app:firefox.exe", "screen:printer"], classifier.Evidence([probes[1], probes[0]], null, 8));
+        Assert.Equal(["app:arduino.exe", "title:servo"], classifier.Evidence([probes[2], probes[0]], 3, 8));
     }
 
     [Fact]
@@ -99,7 +146,7 @@ public class SuggestionTests
         Assert.Equal(300, examples.Where(e => e.ProjectId == Presayo).Sum(e => e.Seconds));
         Assert.Equal(100, examples.Where(e => e.ProjectId is null).Sum(e => e.Seconds));
         Assert.Equal(100, examples.Where(e => e.ProjectId == Frankensystem).Sum(e => e.Seconds));
-        Assert.DoesNotContain(examples, e => e.Words.Contains("app:explorer.exe"));
+        Assert.DoesNotContain(examples, e => Words(e).Contains("app:explorer.exe"));
     }
 
     [Fact]
@@ -113,7 +160,7 @@ public class SuggestionTests
 
         var examples = TrainingSet.FromDay(captures, [Span(0, 300, Presayo)], Max, SuggestionOptOuts.None).ToList();
 
-        Assert.Equal(100, examples.Where(e => e.ProjectId == Presayo && e.Words.Contains("app:firefox.exe")).Sum(e => e.Seconds));
+        Assert.Equal(100, examples.Where(e => e.ProjectId == Presayo && Words(e).Contains("app:firefox.exe")).Sum(e => e.Seconds));
         Assert.Equal(100, examples.Where(e => e.ProjectId is null).Sum(e => e.Seconds));
         Assert.Equal(205, examples.Where(e => e.ProjectId == Presayo).Sum(e => e.Seconds));
     }
@@ -141,7 +188,7 @@ public class SuggestionTests
 
         var examples = TrainingSet.FromDay(captures, [], Max, optOuts).ToList();
 
-        Assert.All(examples, e => Assert.Contains("title:presayo", e.Words));
+        Assert.All(examples, e => Assert.Contains("title:presayo", Words(e)));
         Assert.Equal(105, examples.Sum(e => e.Seconds));
     }
 
@@ -155,7 +202,7 @@ public class SuggestionTests
             SuggestionOptOuts.None).ToList();
 
         var starter = Assert.Single(examples);
-        Assert.Equal(["title:presayo", "title:label", "title:tools", "app:presayo.exe"], starter.Words);
+        Assert.Equal(["title:presayo", "title:label", "title:tools", "app:presayo.exe"], Words(starter));
     }
 
     [Fact]

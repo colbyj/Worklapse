@@ -1,4 +1,6 @@
+using System.Globalization;
 using Dapper;
+using Worklapse.Core.Diagnostics;
 using Worklapse.Core.History;
 using Worklapse.Core.Projects;
 using Worklapse.Core.Settings;
@@ -13,8 +15,10 @@ public sealed record WorkedOutDay(DateOnly Day, DateTimeOffset Start, DateTimeOf
 
 /// <summary>
 /// Works out a day's suggestions from what history teaches and keeps them (<see cref="SuggestionStore"/>). The classifier
-/// is trained on every day with ranges set by hand and kept until something it learns from changes: the ranges, links,
-/// title rules, projects and opt-outs (and, coarsely, the words read off screens). A project is never suggested on a day
+/// is trained on every day with ranges set by hand and kept until something it learns from changes (<see cref="Key"/>):
+/// the ranges, links, title rules, projects and opt-outs, the labelled days' captures, the settings training uses (and,
+/// coarsely, the words read off screens). It is saved in the data folder under that key (<see cref="ClassifierFile"/>),
+/// so the next window process reads it instead of training again. A project is never suggested on a day
 /// outside its dates (<see cref="Project.RunsOn"/>). A day is worked out again only when
 /// the classifier, the day's captures or words, or the settings it uses have changed since; otherwise its suggestions
 /// are read as stored. One engine serves the whole app (Day review and the Overview), so the classifier is trained and
@@ -26,7 +30,10 @@ public sealed class SuggestionEngine
     private const int WordsStep = 1000;
 
     private readonly SemaphoreSlim _turn = new(1, 1);
-    private (string Stamp, ProjectClassifier Classifier)? _trained;
+    private (string Key, ProjectClassifier Classifier)? _trained;
+
+    /// <summary>Whether a saved classifier couldn't be read, or one couldn't be saved, already: each is logged once.</summary>
+    private bool _readProblemLogged, _saveProblemLogged;
 
     /// <summary>
     /// What each day's stored suggestions were worked out from (<see cref="DayStamp"/>), by data folder and day. Locked:
@@ -102,7 +109,7 @@ public sealed class SuggestionEngine
         _turn.Wait();
         try
         {
-            return Trained(history, Stamp(history), optOuts, maxCaptureLength);
+            return Trained(history, Key(history, optOuts, maxCaptureLength), optOuts, maxCaptureLength);
         }
         finally
         {
@@ -124,14 +131,14 @@ public sealed class SuggestionEngine
     private WorkedOutDay? WorkOutInTurn(HistoryStore history, DateOnly day, WorklapseSettings settings)
     {
         var (start, end) = history.DayRange(day);
-        var classifierStamp = Stamp(history);
-        var dayStamp = DayStamp(history, start, end, settings, classifierStamp);
+        var optOuts = SuggestionOptOuts.Load(history.Database);
+        var classifierKey = Key(history, optOuts, settings.MaxCaptureLength);
+        var dayStamp = DayStamp(history, start, end, settings, classifierKey);
         lock (_workedOut)
             if (_workedOut.GetValueOrDefault((history.Database.DataFolder, day)) == dayStamp)
                 return null;
 
-        var optOuts = SuggestionOptOuts.Load(history.Database);
-        var classifier = Trained(history, classifierStamp, optOuts, settings.MaxCaptureLength);
+        var classifier = Trained(history, classifierKey, optOuts, settings.MaxCaptureLength);
         var projects = new ProjectStore(history.Database);
         var words = new ScreenWordStore(history.Database).Get(start, end);
         var computed = SuggestionBuilder.ForDay(history.LoadDay(day).Captures, projects.GetSpans(start, end), classifier,
@@ -144,14 +151,45 @@ public sealed class SuggestionEngine
         return new WorkedOutDay(day, start, end, computed, dayStamp);
     }
 
-    private ProjectClassifier Trained(HistoryStore history, string stamp, SuggestionOptOuts optOuts, TimeSpan maxCaptureLength)
+    /// <summary>
+    /// The classifier trained under <paramref name="key"/>: the one held, else the one saved in the data folder, else one
+    /// trained now (and saved). Saved in the turn, after training, so a later turn never reads a file being written.
+    /// </summary>
+    private ProjectClassifier Trained(HistoryStore history, string key, SuggestionOptOuts optOuts, TimeSpan maxCaptureLength)
     {
-        if (_trained is { } trained && trained.Stamp == stamp)
+        if (_trained is { } trained && trained.Key == key)
             return trained.Classifier;
-        // Fed to training one example at a time, day after day: every labelled day's examples at once (each a list of
-        // its screen's words) came to ~700 MB with a year of history, garbage as soon as training was done.
-        var classifier = ProjectClassifier.Train(Examples(history, optOuts, maxCaptureLength));
-        _trained = (stamp, classifier);
+        _trained = null; // let go of it before reading or training the next
+        var path = ClassifierFile.PathIn(history.Database.DataFolder);
+        ProjectClassifier? classifier = null;
+        try
+        {
+            classifier = ClassifierFile.Read(path, key);
+        }
+        catch (Exception e)
+        {
+            // Damaged, cut short or unreadable: trained again, and saved over it.
+            if (!_readProblemLogged)
+                Log.Error($"The saved suggestion classifier '{path}' couldn't be read; training it again.", e);
+            _readProblemLogged = true;
+        }
+        if (classifier is null)
+        {
+            // Fed to training one example at a time, day after day: every labelled day's examples at once (each a list of
+            // its screen's words) came to ~700 MB with a year of history, garbage as soon as training was done.
+            classifier = ProjectClassifier.Train(Examples(history, optOuts, maxCaptureLength));
+            try
+            {
+                ClassifierFile.Write(path, key, classifier);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (!_saveProblemLogged)
+                    Log.Error($"The suggestion classifier couldn't be saved to '{path}'; the next window trains it again.", e);
+                _saveProblemLogged = true;
+            }
+        }
+        _trained = (key, classifier);
         return classifier;
     }
 
@@ -175,10 +213,10 @@ public sealed class SuggestionEngine
 
     /// <summary>
     /// A summary of what a day's suggestions rest on besides the classifier's history: the day's bounds, its captures (new
-    /// ones, idle marking, deletions), the words read off them, and the settings used; with the classifier's stamp.
+    /// ones, idle marking, deletions), the words read off them, and the settings used; with the classifier's key.
     /// </summary>
     private static string DayStamp(HistoryStore history, DateTimeOffset start, DateTimeOffset end, WorklapseSettings settings,
-        string classifierStamp)
+        string classifierKey)
     {
         var captures = history.Database.Connection.ExecuteScalar<string>("""
             SELECT count(*) || ':' || coalesce(max(c.id), 0) || ':' || coalesce(sum(c.kind), 0) || ':' || coalesce(sum(c.pending_delete), 0)
@@ -186,7 +224,7 @@ public sealed class SuggestionEngine
             FROM captures c WHERE c.ts_ms >= $start AND c.ts_ms < $end;
             """, new { start = start.ToUnixTimeMilliseconds(), end = end.ToUnixTimeMilliseconds() });
         return string.Join('|', start.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds(), captures!,
-            settings.GlanceMinutes, settings.SplitMinutes, settings.MinimumCertainty, settings.MaxCaptureLength.Ticks, classifierStamp);
+            settings.GlanceMinutes, settings.SplitMinutes, settings.MinimumCertainty, settings.MaxCaptureLength.Ticks, classifierKey);
     }
 
     /// <summary>The local days with at least one range set by hand.</summary>
@@ -202,19 +240,56 @@ public sealed class SuggestionEngine
         return [.. days];
     }
 
-    /// <summary>A summary of everything training learns from; equal summaries mean the same classifier.</summary>
-    private static string Stamp(HistoryStore history)
+    /// <summary>
+    /// A summary of everything training learns from, which the classifier is kept and saved under: equal keys mean the
+    /// same classifier. Exact, but for two things: the words read off screens are counted in steps of
+    /// <see cref="WordsStep"/> captures with words, and the current day's new captures count once the day is over (each
+    /// would train again while recording; marks for deletion on it count at once).
+    /// </summary>
+    internal static string Key(HistoryStore history, SuggestionOptOuts optOuts, TimeSpan maxCaptureLength)
     {
-        return history.Database.Connection.ExecuteScalar<string>($"""
+        var db = history.Database.Connection;
+        // Which history it is, so a classifier file beside another database isn't read. Not the folder's path, which
+        // differs between Windows and Linux for the same shared folder.
+        var identity = db.ExecuteScalar<string>("""
+            SELECT coalesce((SELECT id || ':' || ts_ms FROM captures ORDER BY id LIMIT 1), '')
+                || ':' || (SELECT user_version FROM pragma_user_version);
+            """)!;
+        var learnedFrom = db.ExecuteScalar<string>($"""
             SELECT (SELECT count(*) || ':' || coalesce(sum(start_ms % 1000003 + end_ms % 1000033 + coalesce(project_id, 0)), 0) FROM project_spans)
                 || '|' || (SELECT coalesce(group_concat(id || ',' || project_id || ',' || text || ',' || coalesce(app, ''), ';'), '') FROM title_rules)
-                || '|' || (SELECT coalesce(group_concat(exe_name || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive, ';'), '') FROM apps
-                           WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1)
-                || '|' || (SELECT coalesce(group_concat(domain || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive, ';'), '') FROM sites
-                           WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1)
-                || '|' || (SELECT coalesce(group_concat(id || ',' || name || ',' || archived || ',' || suggest || ',' || coalesce(starts_on, '') || ',' || coalesce(ends_on, ''), ';'), '') FROM projects)
+                || '|' || (SELECT coalesce(group_concat(exe_name || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive || ',' || read_screen, ';'), '') FROM apps
+                           WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1 OR read_screen = 0)
+                || '|' || (SELECT coalesce(group_concat(domain || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive || ',' || read_screen, ';'), '') FROM sites
+                           WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1 OR read_screen = 0)
+                || '|' || (SELECT coalesce(group_concat(id || ',' || name || ',' || archived || ',' || suggest || ',' || read_screen || ',' || coalesce(starts_on, '') || ',' || coalesce(ends_on, ''), ';'), '') FROM projects)
                 || '|' || (SELECT count(*) / {WordsStep} FROM screen_words)
                 || '|' || (SELECT count(*) || ':' || coalesce(sum(id % 1000003 * (task_mark + 1)), 0) FROM captures WHERE task_mark IS NOT NULL);
             """)!;
+
+        // The labelled days' captures, as DayStamp counts a day's: new ones, idle marking, marks for deletion, deletions.
+        var today = history.Today;
+        var past = new List<string>();
+        var current = "0";
+        foreach (var day in LabelledDays(history))
+        {
+            var (start, end) = history.DayRange(day);
+            var range = $"(ts_ms >= {start.ToUnixTimeMilliseconds()} AND ts_ms < {end.ToUnixTimeMilliseconds()})";
+            if (day < today)
+                past.Add(range);
+            else if (day == today)
+                current = range;
+        }
+        var captures = db.ExecuteScalar<string>($"""
+            SELECT (SELECT count(*) || ':' || coalesce(max(id), 0) || ':' || coalesce(sum(kind), 0) || ':' || coalesce(sum(pending_delete), 0)
+                    FROM captures WHERE {(past.Count > 0 ? string.Join(" OR ", past) : "0")})
+                || ':' || (SELECT coalesce(sum(pending_delete), 0) FROM captures WHERE {current});
+            """)!;
+
+        var unlearned = string.Join(',', optOuts.UnsuggestedProjects.Order())
+                        + ';' + string.Join(',', optOuts.UnlearnedApps.Select(a => a.ToLowerInvariant()).Order(StringComparer.Ordinal))
+                        + ';' + string.Join(',', optOuts.UnlearnedSites.Select(s => s.ToLowerInvariant()).Order(StringComparer.Ordinal));
+        return string.Join('|', ProjectClassifier.Version, identity, history.DayStart.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            maxCaptureLength.Ticks, unlearned, captures, learnedFrom);
     }
 }

@@ -9,6 +9,7 @@
     <PackageReference Include="Dapper" />
     <PackageReference Include="Dapper.AOT" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="System.IO.Hashing" />
   </ItemGroup>
 
   <!-- The tray icon's pictures, drawn by tools/TrayIconRenderer (see TrayIcons). -->
