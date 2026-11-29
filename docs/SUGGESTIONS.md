@@ -160,7 +160,8 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
 - `IScreenTextReader` in `Platform`: words from a picture of the active window.
   - Windows: `Windows.Media.Ocr` (built in; the user's languages), reached without changing the project's target framework
     (the build folder must stay `bin/<config>/net10.0/`).
-  - Linux (KDE): Tesseract, later, with its own cost and quality test; until then suggestions run without screen words there.
+  - Linux: Tesseract 5 (LSTM, tessdata_fast English), linked into worklapse_native, run in short-lived processes of its
+    own (`ScreenReaderProcesses`); see *Phase 5* under Status (2026-11-29).
 - What is read: the active window's rectangle (`captures.window_*`) of each capture whose picture changed, not whole
   monitors. Skipped when Read screen is off for its app, site or (when already known from a link or rule) project.
 - When: on the recorder's low-priority background thread, like batch encoding, from the frame while it is still staged
@@ -199,7 +200,7 @@ Each phase ends with tests passing and, where there's UI, headless screenshots f
 3. **Suggestions in Day review.** `SuggestionStore`, the Suggestions tab, the lane drawing, Accept/Reject/Count, and the panel
    restructure (tabs, scope toggle, selection strip, current-frame header).
 4. **Settings.** The Suggestions tab and the opt-out controls on Applications and Projects.
-5. **Linux.** Tesseract behind `IScreenTextReader`, its own cost and quality test on Kubuntu.
+5. **Linux.** Tesseract behind `IScreenTextReader`, its own cost and quality test on Kubuntu. Built 2026-11-29 (below).
 
 ## Status
 
@@ -393,11 +394,67 @@ and its outline and reach read as if it took that time. The developer chose per-
 - On a copy of 22 October: 38 stretches, 19 breaks; the Presayo stretch is 12:42–12:54 and the YouTube break after it sits
   between Presayo and Frankensystem.
 
-Left for phase 5 (Linux): Tesseract behind `IScreenTextReader`, with its own cost and quality test on Kubuntu.
+**Phase 5 built 2026-11-29** (reading screens on Linux; the review's finding 7):
+- `TesseractReader` (Worklapse.Video): Tesseract 5.5.3 with Leptonica 1.87.0, linked statically into worklapse_native
+  (`native/src/ocr.c`; two overlay vcpkg ports trim them: no image file formats, libcurl, libarchive, legacy engine,
+  viewer or training tools), and `tessdata_fast`'s English data (4.1.0, 4 MB) beside the executable in `tessdata/`, fetched
+  once by the build and checked by its SHA-256. Settings, chosen on 200 random captures with Windows OCR words (8 days,
+  half recorded on Windows, half on KDE), counting words as `ScreenWords` keeps them, against Windows' words:
+
+  | | precision | recall | CPU per window |
+  |---|---|---|---|
+  | page mode 3 (columns), as is, words 60%+ sure | 92% | 79% | 1.4 s* |
+  | page mode 11 (sparse text), as is, 60%+ | 92% | 82% | 1.4 s* |
+  | **page mode 11, 150%, 60%+ (chosen)** | **92%** | **85%** | 1.75 s* |
+  | page mode 11, 200%, 60%+ | 92% | 86% | 1.9 s* |
+  | page mode 11, 150%, all words | 87% | 87% | |
+  | `tessdata_best` (15 MB), page mode 3, as is, 60%+ | 92% | 78% | 2.6x fast's |
+  | Leptonica's adaptive Otsu or Sauvola instead of Otsu | 90–91% | 74–84% | |
+
+  \* With 16 readers on the machine at once; alone, ~0.9 s at 150%. "Precision" counts words Windows missed as wrong,
+  so it understates. Without trying inverted text (`tessedit_do_invert=0`) recall fell to 40%: dark themes need it.
+  At 60% the word count is about Windows' (142 against 153 a capture on the days below), so the classifier sees
+  comparable input. Both give lower-case words split the same way (`ScreenWords.Of`), so the database holds the same
+  kind of words from either OS. Of the words only one side has, about a third are one-letter misreadings of the other's.
+- Read again through `PastScreenReading` (the app's own pipeline: frames decoded, window cropped from the luma plane):
+  35,516 captures of October 21–29 (Windows, labelled) and November 5–10 (KDE), compared with the Windows OCR words
+  stored for them: precision 90.6%, recall 84.3% (Windows days 87–93% / 82–88%, KDE days 89–93% / 70–85% (November 10 only partly read)); words per
+  capture 142 against 153; mean per-capture overlap (Jaccard) 0.76.
+- Leave-one-day-out (`SuggestionEvaluation`) on a copy of the data, with the words of October 21–29 (3,588 labelled
+  minutes) removed, read with Tesseract, or Windows' as stored (the other days keep Windows' words):
+
+  | | October 21–29, guess / filled | All 53 labelled days |
+  |---|---|---|
+  | No screen words on those days | 96.5% / 94.6% | 91.0% / 88.3% |
+  | **Tesseract's words** | **97.5% / 96.3%** | **91.8% / 89.4%** |
+  | Windows OCR's words | 97.7% / 96.9% | 91.8% / 89.4% |
+
+  October 29 89/76% → 97/96% (Windows 98/97%), October 22 92/89% → 94/92% (96/95%). June 17 was not read again (its
+  pictures are TimeSnapper's, on the Windows drive).
+- **In processes of their own** (`ScreenReaderProcesses`): Worklapse started with `--read-screens`, sent pictures over
+  its standard input (`ScreenReaderProtocol`), at below-normal priority like the encoder; one per reading thread, each
+  told to exit after 5 s without a picture. At a 10 s interval the recorder's queue starts one per changed capture
+  (~70 ms of start-up and loading); Read Past Days keeps one per thread busy. Measured in a nested KWin session,
+  recording an xterm full of changing code (a worst case: ~150–200 words a capture) for 10 minutes:
+
+  | | host RSS (PSS) | reading process RSS | CPU per capture | words |
+  |---|---|---|---|---|
+  | reading off, 1920×1080 | 52–53 MB (46–47) | – | – | – |
+  | child, 1920×1080 | 61–84 MB (50–73), mostly 63–69 | 54–63 MB, while it lives | 0.97 s | every capture |
+  | in the host, 1920×1080 | 121–149 MB (115–143) | – | 1.04 s | every capture |
+  | child, 3440×1440 | 78–136 MB (67–125), mostly 80–96 | 63–132 MB | 1.41 s | 60 of 61 |
+  | in the host, 3440×1440 | 143–203 MB (137–197) | – | 1.46 s | every capture |
+
+  In the host Tesseract kept 70–100 MB more; in a child the host keeps only the cropped windows waiting for a
+  collection (2 MB at 1080p, 5 MB at 1440p each, as on Windows). Reading took 10–14% of one core in this worst case
+  (Windows OCR: under 1%), well inside the interval: nothing was dropped.
+- Read Past Days, catching up and the Settings button work on Linux unchanged (the host offers them whenever the
+  platform has a reader); no Windows-only gating remained in the UI.
 
 ## Risks and unknowns
 
 - Hand labels are noisy (billing blocks, inconsistent short switches); scores are a guide, not a guarantee.
 - OCR cost was measured on window-sized TimeSnapper JPEGs; very large windows (3440×1440) cost more, still to measure.
-- Tesseract's quality on terminals and code is unknown.
+- Tesseract reads about 85 of every 100 words Windows' OCR reads off the same screens, terminals and code included,
+  and costs far more CPU (see *Phase 5*).
 - A project with no history and no links or rules has nothing to learn from; it gets suggestions only after some time is set to it.

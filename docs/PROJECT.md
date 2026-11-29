@@ -41,6 +41,7 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
 | Processes | **Two kinds of process from one executable** (built 2026-11-28; see *The host and the window process*): the **host** (a normal start: tray, recorder, encoder child, updates; never starts Avalonia) and the **window process** (`Worklapse --ui`), started by the host when a window is wanted and gone when its last window closes. | What the windows touch (code, Skia and font caches, GC space) stays resident in a long-lived process and no collection gives it back; an exit does. Measured on Linux: the tray-only host is ~90 MB resident instead of ~122 MB at start, and ~87–92 MB instead of ~160 MB after the window has been open. A window crash no longer stops recording. |
 | Onboarding | **Built 2026-11-24** after a pilot user was lost. A **welcome window** (`WelcomeWindow`) opens over the main window at the first start that isn't a login start (`WelcomeShown` in `settings.json`; existing installs see it once too) and from the rail's question mark: three pages, *Welcome* (what is recorded, that it stays local, the tray and the rail's pause button), *Choose what's recorded* (Settings' Recording tab itself, the shared `RecordingSettings` control, on its own `SettingsViewModel`; there's no Cancel, so closing the window applies it) and *How a day goes* (projects and links, Day review's select → Set Project / Mark for Deletion / Suggestions, Time Log and Timesheet, with Set Up Projects… opening Settings on Projects). Each view (Overview, Day review, Timesheet) has a **tip bar** under its tool bar (`HintBar`, `Hints`) until it's closed (`DismissedHints`); the welcome window's last page can bring them back. While the welcome window is open, Settings brings it to the front instead of opening (two dialogs would apply settings over each other). | Developer, 2026-11-24: both a welcome window and tips in each view; the Recording settings shown in the welcome window must not be a second copy (DRY). |
 | Compiling and globalization | **Native AOT and invariant globalization** (2026-11-28). Both OSes publish one executable compiled ahead of time (`PublishAot` in `Worklapse.App.csproj`), not a single-file JIT bundle; builds and tests still run on the JIT. No ICU: dates are shown as yyyy-MM-dd, times on a 24-hour clock, weekday and month names in English, and names sort ordinally ignoring case, whatever the user's locale. | Worklapse sits in the tray all day; on Linux at about 400 MB. AOT has no JIT, no executable-memory double mapping and no private memory for generated code: the code is file-backed, so the kernel can evict it. ICU was about 31 MB resident. Measured headless on Linux, same code, right after start: tray only 112 → 56 MB resident, with the Overview open on real data ~980 → ~860 MB. The developer chose ISO dates everywhere. |
+| Reading screens on Linux | **Tesseract, linked statically into worklapse_native, in short-lived processes of its own** (2026-11-29; SUGGESTIONS.md, *Phase 5*). Tesseract 5.5.3 and Leptonica 1.87.0 through two trimmed overlay vcpkg ports (`native/ports`), the C++ runtime linked in too; `tessdata_fast` English (4 MB) beside the executable, fetched by the build and checked by its SHA-256, nothing downloaded at run time. Read in Worklapse started with `--read-screens`, one process per reading thread, exiting after 5 s without a picture. Page mode 11 (sparse text), scaled to 150%, words 60%+ sure. | Static, as for libaom: no dependency on the distribution's libtesseract or its language packs. In the host Tesseract kept 70–100 MB more resident while recording; in a child the host stays within ~10–15 MB (1080p) of not reading, and Tesseract's memory goes back when the child exits. The settings recover ~85% of the words Windows' OCR reads, and nearly all of the suggestion accuracy screen words add (see the evaluation). |
 | The suggestion classifier on disk | **Saved in the data folder as `classifier.bin`** (2026-11-29), with the key it was trained under; a window process reads it when the key matches exactly and otherwise trains and saves again. Only the classifier: each day's worked-out stamps stay in memory. The key (`SuggestionEngine.Key`) is the in-memory cache's staleness rule, made exact where it wasn't and now surviving between window processes; see *Suggestions* in SUGGESTIONS.md. A file, not a table: the host writes the database every few seconds, and a 7–20 MB blob rewritten after every change of the labels would grow the WAL by as much each time, hold the write lock while it's written, and leave the database that much bigger (`secure_delete` also zeroes the old copy's pages); the file is written to a temporary file and renamed over the old one. Hand-written, little-endian, with a checksum, so Windows and Linux read each other's in a shared data folder. Unreadable or damaged: trained again (logged once). Training counts words by id: one lookup per word through a reused buffer, no string per word. | Every window process trained again: 3–4 s and ~1.4 GB of allocations with the developer's year of history before its first suggestions; reading the file takes ~30 ms (see Benchmarks). The developer didn't want per-day state kept. |
 
 ### Benchmarks behind these choices (4 monitors: 3440×1440, 2560×1600, 2×1920×1080)
@@ -56,6 +57,11 @@ what to do next. It's meant to be enough to pick the work up again in a new sess
 - An 8-hour day (from the developer's first recordings, all four monitors): ≈ 75–100 MB, against
   ≈ 240 MB for TimeSnapper's active-window JPEGs (its archive averages 123 MB per calendar day).
 - For comparison, TimeSnapper itself (a .NET Framework WinForms app) runs at ≈ 43 MB private memory.
+- Reading screens on Linux (Tesseract, 2026-11-29): ~0.9 s CPU for a typical window on one core (Windows OCR: ~83 ms);
+  in a nested KWin session recording a screen full of changing code, 0.97 s a capture at 1920×1080 and 1.41 s at
+  3440×1440 (10–14% of one core at a 10 s interval), in a reading process of 54–132 MB that exits between captures;
+  the host 63–69 MB against 52–53 MB not reading (in-process Tesseract: 121–203 MB). The AppImage grew from 32.9 MB to
+  37.7 MB (worklapse_native.so 10.9 → 17.2 MB unstripped, plus the 4 MB language data).
 - Playback decoding (libaom 3.15, screen content at q40): key frame 50–100 ms, inter frames ~12 ms single-threaded
   (~8 ms with 4 threads) for 3440×1440. Decoder memory grows by one ~9 MB frame buffer per frame until all 8
   reference slots are filled (the encoder uses them all); one decoder's memory is ~62 MB at 1920×1080 and
@@ -198,8 +204,11 @@ native/
   src/av1.c                   C wrapper around libaom (encode I420, decode to I420 or BGRA, set options)
   src/image.c                 JPEG (libjpeg-turbo) and WebP (libwebp): encode I420, decode to I420 or BGRA
   src/color.c                 colour conversions (I420 is BT.709 full range; JPEG/WebP files BT.601)
+  src/ocr.c                   Linux only: reads text in a grayscale picture with Tesseract (for suggestions)
+  ports/                      overlay vcpkg ports: Leptonica and Tesseract trimmed to what ocr.c uses
   worklapse_native.targets    MSBuild: builds the native library when needed, libraries static via vcpkg:
-                              native/win-x64/worklapse_native.dll (Windows), native/linux-x64/worklapse_native.so (Linux)
+                              native/win-x64/worklapse_native.dll (Windows), native/linux-x64/worklapse_native.so (Linux);
+                              on Linux also fetches Tesseract's English data (tessdata_fast) once, by its SHA-256
 src/
   Worklapse.Core/             settings, SQLite storage, recorder loop, platform interfaces, history reading,
                               TimeSnapper import (Import/), what a timelapse holds (Export/), the tray icon's interface,
@@ -208,7 +217,8 @@ src/
   Worklapse.TimeSnapperReader/ 32-bit .NET Framework 4.8 helper: reads TimeSnapper's Firebird database with TimeSnapper's
                               own engine and streams it to the import; copied next to Worklapse.exe
   Worklapse.Video/            native interop, IVF files, staging files, frame sink (video or images), batch encoder and
-                              its encoder process, frame provider for playback, MP4 writer
+                              its encoder process, frame provider for playback, MP4 writer, reading past screens, and on
+                              Linux the screen reading processes (TesseractReader, ScreenReaderProcesses)
   Worklapse.Capture.Windows/  GDI screen capture, foreground window, browser site (UI Automation), idle time, lock detection,
                               the tray icon (Win32Tray)
   Worklapse.Capture.Linux/    KDE Plasma (Wayland): KWin screenshots over D-Bus, a KWin script for the screens and the
@@ -382,7 +392,8 @@ with the window open end both cleanly (no `-wal` left).
 
 **Not tried:** anything on Windows (it builds): the socket under AF_UNIX on Windows, the tray's session-end handling,
 `AllowSetForegroundWindow`, the window process's start and focus there, the installer's hooks and an update installed
-after the host exits. On Linux: Read Past Days through the window (Windows-only OCR), *Update Now*, Ctrl+Q (keys can't be
+after the host exits. On Linux: Read Past Days through the window (it reads with Tesseract since 2026-11-29; its reading code was run on
+copies of real days, not from the window), *Update Now*, Ctrl+Q (keys can't be
 sent in the nested session), and focus on a real Plasma desktop.
 
 ### How the suggestion classifier is kept (built 2026-11-29)
@@ -831,7 +842,8 @@ only `fusermount3` (Ubuntu's `fuse3`), not `libfuse2`.
 
 Requirements: .NET 10 SDK, plus what the native library needs, which `dotnet build` builds when needed (several
 minutes the first time; see `native/README.md`): on Windows, Visual Studio 2026 or its Build Tools with the C++
-workload; on Linux, gcc, nasm, pkg-config and a vcpkg clone (`VCPKG_ROOT`). From the repository root:
+workload; on Linux, gcc and g++, nasm, pkg-config and a vcpkg clone (`VCPKG_ROOT`); the first Linux build also downloads
+Tesseract's English language data (4 MB). From the repository root:
 
 ```sh
 dotnet build
@@ -1425,7 +1437,10 @@ Items 1 and 2 were handed off on 2026-10-16 (that HANDOFF.md is in git history);
    notices files are the same as Windows', and so are the vcpkg copyright files apart from line endings); ANGLE is
    Windows-only, and the AppImage adds Velopack's type2-runtime with musl, libfuse 3 (LGPL-2.1), squashfuse, zstd and
    zlib linked in (the list is printed by `WorklapseApp.AppImage --appimage-help`; versions read from its strings).
-   The About page lists ANGLE on Windows and the AppImage's parts on Linux. It names each one's version: after a package, runtime or vcpkg update, update
+   Since 2026-11-29 the Linux worklapse_native.so also has Tesseract (Apache-2.0), Leptonica (BSD-2-Clause) and the GCC
+   runtime libraries Tesseract's C++ needs (GPL-3.0 with the GCC Runtime Library Exception) linked in, and
+   `tessdata/eng.traineddata` (tessdata_fast, Apache-2.0) ships beside the executable.
+   The About page lists ANGLE on Windows and the AppImage's parts and the screen reading parts on Linux. It names each one's version: after a package, runtime or vcpkg update, update
    it. The IJG sentence at its top is a condition of libjpeg's license. A publish puts it and `LICENSE` (as LICENSE.txt)
    beside Worklapse.exe. The app icon is a placeholder, per the developer (its black frame nearly vanishes on a
    dark task bar); after changing it, run `tools/TrayIconRenderer` to draw the tray badges from it again.
