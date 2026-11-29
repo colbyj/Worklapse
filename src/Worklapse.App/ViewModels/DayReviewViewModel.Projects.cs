@@ -277,7 +277,7 @@ public sealed partial class DayReviewViewModel
 
     private void ApplyTypedSelection(string text, bool start)
     {
-        if (_showingSelection || _range is not { } range)
+        if (_showingSelection || _selection.Range is not { } range)
             return;
         if (ProjectTimes.ParseClock(text) is { } clock)
         {
@@ -298,7 +298,7 @@ public sealed partial class DayReviewViewModel
     [RelayCommand]
     private void SetSelectionProject(long projectId)
     {
-        if (_range is { } range)
+        if (_selection.Range is { } range)
             SetProject(range, projectId);
     }
 
@@ -306,7 +306,7 @@ public sealed partial class DayReviewViewModel
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private void ClearSelectionProject()
     {
-        if (_range is { } range)
+        if (_selection.Range is { } range)
             SetProject(range, null);
     }
 
@@ -397,7 +397,7 @@ public sealed partial class DayReviewViewModel
     {
         DaySegments.Clear();
         DateTimeOffset? start = Captures.Count > 0 ? Captures[0].Time : null;
-        DateTimeOffset? end = Captures.Count > 0 ? Captures[^1].Time + CaptureLength(Captures.Count - 1) : null;
+        DateTimeOffset? end = Captures.Count > 0 ? _timeline.End(Captures.Count - 1) : null;
         var (dayStart, dayEnd) = _history.DayRange(Day.Day);
         foreach (var span in _handSpans.Where(s => s.ProjectId is not null))
         {
@@ -481,10 +481,10 @@ public sealed partial class DayReviewViewModel
         SelectionRuns.Clear();
         ClearSelectionProjectCommand.NotifyCanExecuteChanged();
         foreach (var row in DaySegments)
-            row.IsPicked = _range is { } picked && row.From >= picked.Start && row.To <= picked.End;
+            row.IsPicked = _selection.Contains(row.From, row.To);
         foreach (var marked in MarkedRanges)
-            marked.IsPicked = _range is { } picked && marked.Start >= picked.Start && marked.End <= picked.End;
-        if (_range is not { } range)
+            marked.IsPicked = _selection.Contains(marked.Start, marked.End);
+        if (_selection.Range is not { } range)
             return;
 
         ShowSelection();
@@ -497,7 +497,7 @@ public sealed partial class DayReviewViewModel
     /// <summary>Shows the selection's ends in the boxes, without that counting as typing.</summary>
     private void ShowSelection()
     {
-        if (_range is not { } range)
+        if (_selection.Range is not { } range)
             return;
         _showingSelection = true;
         SelectionStartText = ClockShort(range.Start);
@@ -543,13 +543,13 @@ public sealed partial class DayReviewViewModel
         {
             var c = Captures[i];
             var from = c.Time;
-            var to = c.Time + CaptureLength(i);
+            var to = _timeline.End(i);
             if (to <= range.Start || from >= range.End)
                 continue;
             if (from < range.Start) from = range.Start;
             if (to > range.End) to = range.End;
 
-            if (run is { } r && r.To == from && SameRun(r.Capture, c))
+            if (run is { } r && r.To == from && DayTimeline.SameRun(r.Capture, c))
             {
                 run = (r.From, to, r.Capture);
                 continue;
@@ -576,11 +576,6 @@ public sealed partial class DayReviewViewModel
         return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOfSpan(from, to),
             SetOnTaskSoon, (_, project) => SetSpanProjectSoon(from, to, project));
     }
-
-    /// <summary>Two captures in the same segment: the same app or site, or both idle, or both marked for deletion.</summary>
-    private static bool SameRun(CaptureRecord a, CaptureRecord b) =>
-        a.IsActive == b.IsActive && a.PendingDelete == b.PendingDelete
-        && (!a.IsActive || (string.Equals(a.AppName, b.AppName, StringComparison.OrdinalIgnoreCase) && a.Site == b.Site));
 
     /// <summary>A program's marks as the day's captures carry them (On-task, and its own project link).</summary>
     private (bool OnTask, long? ProjectId) MarksOf(ProgramKey program)

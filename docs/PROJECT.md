@@ -597,7 +597,10 @@ cache and the window (each holder calls `Release`). `FrameRenderer` runs the pro
 thread, newest request wins, and closes decoders unused for 15 s. `DayReviewWindow` converts each frame
 straight into its `WriteableBitmap`, and closing the window runs an aggressive GC so the memory goes back to
 the OS. `TimelineControl` and `FrameView` are custom-drawn controls; `DayReviewViewModel` holds the playhead,
-selection, summaries and the mark/restore/confirm deletion logic.
+summaries and the mark/restore/confirm deletion logic. The selection's rules (snapping, Shift+arrow anchors, dragging
+an edge, Shift-picking rows) are in `DaySelection`, over a `DayTimeline` (a day's captures as timeline positions and
+the time each stands for), both in Core/History with no UI types, so they're tested directly (`DaySelectionTests`).
+`DayReviewMenus` builds Day review's menus, which are made when they open; the view's handlers only hand off to it.
 
 ### Playing video files without their history (built 2026-11-24)
 

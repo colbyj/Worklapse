@@ -61,8 +61,8 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     private readonly TimeSpan _maxCaptureLength;
     private readonly DispatcherTimer _playTimer;
     private IReadOnlyList<DateOnly> _days = [];
-    private int? _anchor;
-    private (DateTimeOffset Start, DateTimeOffset End)? _range;
+    private DayTimeline _timeline = new(DateOnly.MinValue, [], TimeSpan.Zero);
+    private readonly DaySelection _selection = new();
     private Dictionary<long, MonitorRecord> _monitorsById = [];
     private IReadOnlyList<long>? _choicesFor;   // the monitors MonitorChoices lists
     private MonitorRecord? _chosenMonitor;      // picked by the user (null: all); kept while it isn't attached
@@ -88,6 +88,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         _playTimer.Tick += (_, _) => PlayTick();
         Speeds = ["Slow", "Normal", "Fast", "Very fast"];
         _speed = "Normal";
+        _selection.Changed += OnSelectionChanged;
         LoadDays();
         LoadDay(day ?? (_days.Count > 0 ? _days[^1] : history.Today));
         if (Captures.Count > 0)
@@ -112,8 +113,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanExportFrame))]
     private int _current = -1;
-    [ObservableProperty] private int? _selectionStart;
-    [ObservableProperty] private int? _selectionEnd;
     [ObservableProperty] private string _speed;
     [ObservableProperty] private MonitorChoice? _selectedMonitor;
     [ObservableProperty] private bool _isPlaying;
@@ -136,7 +135,13 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         ? Captures[Current].MonitorIds.Select(id => _monitorsById[id]).ToList()
         : [];
 
-    public bool HasSelection => _range is not null;
+    /// <summary>The first capture inside the selection, if any.</summary>
+    public int? SelectionStart => _selection.First;
+
+    /// <summary>The last capture inside the selection, if any.</summary>
+    public int? SelectionEnd => _selection.Last;
+
+    public bool HasSelection => _selection.Range is not null;
 
     /// <summary>The selection has captures in it (to play, or to look at what was recorded).</summary>
     public bool HasCaptureSelection => SelectionStart is not null && SelectionEnd is not null;
@@ -191,29 +196,18 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     public void Step(int direction, bool extendSelection)
     {
         Stop();
-        var next = NextVisible(Current + direction, direction);
+        var next = _timeline.NextVisible(Current + direction, direction);
         if (next < 0)
             return;
 
         if (!extendSelection)
         {
-            _anchor = null;
+            _selection.ForgetAnchor();
             MoveTo(next);
             return;
         }
 
-        if (_anchor is not { } anchor)
-        {
-            // Extending an existing selection from one of its ends keeps the other end fixed.
-            anchor = (SelectionStart, SelectionEnd) switch
-            {
-                (int start, int end) when Current == start => end,
-                (int start, int end) when Current == end => start,
-                _ => Current,
-            };
-            _anchor = anchor;
-        }
-        SetSelection(Math.Min(anchor, next), Math.Max(anchor, next));
+        _selection.Extend(Current, next);
         ShowSelectionPanel(true);
         MoveTo(next);
     }
@@ -222,34 +216,22 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     public void Seek(double seconds)
     {
         Stop();
-        _anchor = null;
-        var index = IndexAt(seconds);
+        _selection.ForgetAnchor();
+        var index = _timeline.IndexAt(seconds);
         if (index >= 0)
             MoveTo(index);
     }
 
-    /// <summary>
-    /// A drag on the timeline: selects the time between the two points, each end snapped to the capture it falls in, or
-    /// to the minute where nothing was recorded. The playhead follows the pointer when there are captures to show.
-    /// </summary>
+    /// <summary>A drag on the timeline (<see cref="DaySelection.Drag"/>); the playhead follows the pointer when there are captures to show.</summary>
     public void DragSelect(double anchorSeconds, double pointerSeconds, bool finished)
     {
         Stop();
-        var (from, to) = anchorSeconds <= pointerSeconds ? (anchorSeconds, pointerSeconds) : (pointerSeconds, anchorSeconds);
-        var start = SnapStart(from);
-        var end = SnapEnd(to);
-        if (end <= start)
+        var (selected, playhead) = _selection.Drag(anchorSeconds, pointerSeconds, finished);
+        if (!selected)
             return;
-        SetRange((start, end));
         ShowSelectionPanel(true);
-
-        if (HasCaptureSelection)
-        {
-            var (first, last) = (SelectionStart!.Value, SelectionEnd!.Value);
-            MoveTo(pointerSeconds >= anchorSeconds ? last : first);
-            if (finished)
-                _anchor = pointerSeconds >= anchorSeconds ? first : last;
-        }
+        if (playhead is { } index)
+            MoveTo(index);
     }
 
     /// <summary>Selects a range typed in (or set otherwise); nothing when it doesn't end after it starts.</summary>
@@ -258,56 +240,16 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         if (end <= start)
             return;
         Stop();
-        _anchor = null;
-        SetRange((start, end));
+        _selection.Select(start, end);
         if (HasCaptureSelection && (Current < SelectionStart || Current > SelectionEnd))
             MoveTo(SelectionStart!.Value);
     }
 
-    /// <summary>A selection's start at a timeline position: the start of the capture there, else that minute.</summary>
-    private DateTimeOffset SnapStart(double seconds)
-    {
-        if (CaptureAtSeconds(seconds) is { } i)
-            return Captures[i].Time;
-        return TimeAt(Math.Floor(seconds / 60) * 60);
-    }
-
-    /// <summary>A selection's end at a timeline position: the end of the capture there, else the next minute.</summary>
-    private DateTimeOffset SnapEnd(double seconds)
-    {
-        if (CaptureAtSeconds(seconds) is { } i)
-            return Captures[i].Time + CaptureLength(i);
-        return TimeAt(Math.Ceiling(seconds / 60) * 60);
-    }
-
-    /// <summary>The capture whose time covers a timeline position, if one does.</summary>
-    private int? CaptureAtSeconds(double seconds)
-    {
-        for (var i = 0; i < Captures.Count; i++)
-        {
-            var start = Seconds(Captures[i]);
-            if (start > seconds)
-                break;
-            if (seconds < start + CaptureLength(i).TotalSeconds)
-                return i;
-        }
-        return null;
-    }
-
     /// <summary>The moment at a timeline position (seconds after the day's local midnight).</summary>
-    public DateTimeOffset TimeAt(double seconds)
-    {
-        var local = Day.Day.ToDateTime(TimeOnly.MinValue).AddSeconds(seconds);
-        return new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
-    }
+    public DateTimeOffset TimeAt(double seconds) => _timeline.TimeAt(seconds);
 
     [RelayCommand(CanExecute = nameof(HasSelection))]
-    public void ClearSelection()
-    {
-        _anchor = null;
-        _pickAnchor = null;
-        SetSelection(null, null);
-    }
+    public void ClearSelection() => _selection.Clear();
 
     // --- playback -----------------------------------------------------------------------------
 
@@ -347,7 +289,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         var end = HasCaptureSelection && Current <= SelectionEnd ? SelectionEnd!.Value : Captures.Count - 1;
         var next = Current;
         for (var i = 0; i < step && next >= 0 && next < end; i++)
-            next = NextVisible(next + 1, 1);
+            next = _timeline.NextVisible(next + 1, 1);
         if (next < 0 || next >= end)
         {
             if (next >= 0)
@@ -365,14 +307,14 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private void MarkSelection()
     {
-        if (_range is { } range)
+        if (_selection.Range is { } range)
             MarkForDeletion(range);
     }
 
     /// <summary>Marks the captures in a stretch of time for deletion; marking the selection also clears it.</summary>
     public void MarkForDeletion((DateTimeOffset Start, DateTimeOffset End) range)
     {
-        if (_range == range)
+        if (_selection.Range == range)
             ClearSelection();
         MarkForDeletion([range]);
     }
@@ -395,8 +337,8 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ConfirmDeletes()
     {
-        var keep = NextVisible(Current, 1) is var v and >= 0 ? Captures[v].Id : (long?)null;
-        var removed = Enumerable.Range(0, Captures.Count).Where(i => Captures[i].PendingDelete).Sum(i => CaptureLength(i).TotalSeconds);
+        var keep = _timeline.NextVisible(Current, 1) is var v and >= 0 ? Captures[v].Id : (long?)null;
+        var removed = Enumerable.Range(0, Captures.Count).Where(i => Captures[i].PendingDelete).Sum(i => _timeline.Length(i).TotalSeconds);
         var result = _history.DeleteMarked(Day.Day);
         // What's deleted for good can't come back, nor can edits made to it.
         ClearUndo();
@@ -428,10 +370,10 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         {
             if (!HasCaptureSelection)
                 return new ClassificationMenu([], 0);
-            var (start, end) = SelectionTimes();
+            var (start, end) = _selection.Range!.Value;
             // The captures the times count: each lasts until the next (at most the maximum), so one that began before the
             // selection and runs into it is in it too. By index from the first capture inside, its app was missing.
-            var inSelection = Captures.Where((c, i) => c.Time < end && c.Time + CaptureLength(i) > start).ToList();
+            var inSelection = Captures.Where((c, i) => c.Time < end && c.Time + _timeline.Length(i) > start).ToList();
             var times = SpanSummary.ByProgram(Captures, start, end, _maxCaptureLength);
             var choices = times.Take(MaxClassificationChoices)
                 .Select(t => Choice(t.Program, inSelection, t.Time))
@@ -549,10 +491,9 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     {
         SetDay(_history.LoadDay(day));
         ConfirmMessage = "";
-        _anchor = null;
-        _pickAnchor = null;
-        _range = null;
-        SelectionStart = SelectionEnd = null;
+        _selection.Reset(_timeline);
+        OnPropertyChanged(nameof(SelectionStart));
+        OnPropertyChanged(nameof(SelectionEnd));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasCaptureSelection));
         ShowSelectionPanel(false);
@@ -585,7 +526,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         // the new one: find them again in the reloaded day before anything is rebuilt from them.
         Current = -1;
         int Find(long id) => Captures.ToList().FindIndex(c => c.Id == id);
-        SetRange(_range);
+        _selection.Reload(_timeline);
         RebuildDerived();
 
         var index = keepCaptureId is { } id ? Find(id) : -1;
@@ -603,6 +544,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     private void SetDay(DayHistory day)
     {
         Day = day;
+        _timeline = new DayTimeline(day.Day, day.Captures, _maxCaptureLength);
         _monitorsById = day.Monitors.ToDictionary(m => m.Id);
         // The records are new even when the same monitors are attached.
         _choicesFor = null;
@@ -616,7 +558,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         {
             var c = Captures[i];
             var start = Seconds(c);
-            var end = start + CaptureLength(i).TotalSeconds;
+            var end = start + _timeline.Length(i).TotalSeconds;
             var kind = !c.IsActive ? TimelineKind.Idle : c.OnTask ? TimelineKind.OnTask : TimelineKind.OffTask;
             if (spans.Count > 0 && spans[^1] is var last && last.Kind == kind && last.Marked == c.PendingDelete && start - last.End < 1)
                 spans[^1] = last with { End = end };
@@ -640,9 +582,9 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
                 i++;
             var last = i;
             var start = Captures[first].Time;
-            var end = Captures[last].Time + CaptureLength(last);
+            var end = _timeline.End(last);
             var apps = Captures.Skip(first).Take(last - first + 1).Select(c => c.AppName).Where(a => a is not null).Distinct();
-            var length = TimeSpan.FromSeconds(Enumerable.Range(first, last - first + 1).Sum(k => CaptureLength(k).TotalSeconds));
+            var length = TimeSpan.FromSeconds(Enumerable.Range(first, last - first + 1).Sum(k => _timeline.Length(k).TotalSeconds));
             var goTo = first;
             MarkedRanges.Add(new MarkedRange
             {
@@ -656,7 +598,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
                 Restore = new RelayCommand(() => Restore(start, end.AddMilliseconds(1))),
             });
         }
-        var markedTotal = TimeSpan.FromSeconds(Enumerable.Range(0, Captures.Count).Where(k => Captures[k].PendingDelete).Sum(k => CaptureLength(k).TotalSeconds));
+        var markedTotal = TimeSpan.FromSeconds(Enumerable.Range(0, Captures.Count).Where(k => Captures[k].PendingDelete).Sum(k => _timeline.Length(k).TotalSeconds));
         MarkedTotalText = Duration(markedTotal);
         OnPropertyChanged(nameof(HasMarked));
         OnPropertyChanged(nameof(HasNoMarked));
@@ -677,28 +619,14 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         FrameChanged?.Invoke();
     }
 
-    /// <summary>Selects the captures from <paramref name="start"/> to <paramref name="end"/> (the time they cover), or nothing.</summary>
-    private void SetSelection(int? start, int? end) =>
-        SetRange(start is int s && end is int e ? (Captures[s].Time, Captures[e].Time + CaptureLength(e)) : null);
-
-    /// <summary>Selects a range of time, or nothing; the captures in it become <see cref="SelectionStart"/>..<see cref="SelectionEnd"/>.</summary>
-    private void SetRange((DateTimeOffset Start, DateTimeOffset End)? range)
+    /// <summary>The selection was set: what shows it and what acts on it follow.</summary>
+    private void OnSelectionChanged()
     {
-        _range = range;
-        int? first = null, last = null;
-        if (range is { } r)
-            for (var i = 0; i < Captures.Count; i++)
-            {
-                if (Captures[i].Time < r.Start || Captures[i].Time >= r.End)
-                    continue;
-                first ??= i;
-                last = i;
-            }
-        SelectionStart = first;
-        SelectionEnd = last;
+        OnPropertyChanged(nameof(SelectionStart));
+        OnPropertyChanged(nameof(SelectionEnd));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasCaptureSelection));
-        if (range is null)
+        if (_selection.Range is null)
             ShowSelectionPanel(false);
         OnPropertyChanged(nameof(ShowsDay));
         OnPropertyChanged(nameof(ShowsSelection));
@@ -738,7 +666,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var (start, end) = HasSelection ? SelectionTimes() : (Captures[0].Time, Captures[^1].Time + CaptureLength(Captures.Count - 1));
+        var (start, end) = _selection.Range is { } selected ? selected : _timeline.Span(0, Captures.Count - 1);
         var summary = SpanSummary.For(Captures, start, end, _maxCaptureLength);
         SummaryTitle = HasSelection ? "Selection" : "Whole day";
         SummaryRange = $"{Clock(start)} – {Clock(end)}";
@@ -757,58 +685,17 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
 
     // --- helpers ------------------------------------------------------------------------------
 
-    public double Seconds(CaptureRecord capture)
-    {
-        var local = capture.Time.ToLocalTime().DateTime;
-        return (local - Day.Day.ToDateTime(TimeOnly.MinValue)).TotalSeconds;
-    }
+    public double Seconds(CaptureRecord capture) => _timeline.Seconds(capture);
 
     public double? PlayheadSeconds => Current >= 0 && Current < Captures.Count ? Seconds(Captures[Current]) : null;
 
-    public (double, double)? SelectionSeconds => _range is { } r ? (SecondsOf(r.Start), SecondsOf(r.End)) : null;
+    public (double, double)? SelectionSeconds => _selection.Range is { } r ? (SecondsOf(r.Start), SecondsOf(r.End)) : null;
 
     /// <summary>The selection's time, if there is one.</summary>
-    public (DateTimeOffset Start, DateTimeOffset End)? SelectionRange => _range;
-
-    private (DateTimeOffset Start, DateTimeOffset End) SelectionTimes() => _range!.Value;
+    public (DateTimeOffset Start, DateTimeOffset End)? SelectionRange => _selection.Range;
 
     /// <summary>Seconds after the day's local midnight.</summary>
-    public double SecondsOf(DateTimeOffset time) => (time.ToLocalTime().DateTime - Day.Day.ToDateTime(TimeOnly.MinValue)).TotalSeconds;
-
-    /// <summary>
-    /// The time a capture stands for: until the next one, at most the maximum, which the last one lasts too. The same
-    /// rule as the totals (<see cref="SpanSummary"/>) and the projects (<see cref="ProjectTimeline"/>).
-    /// </summary>
-    private TimeSpan CaptureLength(int index)
-    {
-        if (index + 1 < Captures.Count)
-        {
-            var gap = Captures[index + 1].Time - Captures[index].Time;
-            return gap < _maxCaptureLength ? gap : _maxCaptureLength;
-        }
-        return _maxCaptureLength;
-    }
-
-    /// <summary>The nearest capture at or past <paramref name="index"/> in a direction that isn't marked for deletion.</summary>
-    private int NextVisible(int index, int direction)
-    {
-        for (; index >= 0 && index < Captures.Count; index += direction)
-            if (!Captures[index].PendingDelete)
-                return index;
-        return -1;
-    }
-
-    private int IndexAt(double seconds)
-    {
-        var best = -1;
-        for (var i = 0; i < Captures.Count; i++)
-        {
-            if (Seconds(Captures[i]) > seconds)
-                break;
-            best = i;
-        }
-        return best >= 0 ? best : (Captures.Count > 0 ? 0 : -1);
-    }
+    public double SecondsOf(DateTimeOffset time) => _timeline.SecondsOf(time);
 
     private static string Clock(DateTimeOffset time) => time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 

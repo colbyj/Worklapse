@@ -20,7 +20,6 @@ public enum ReachSource
 public sealed partial class DayReviewViewModel
 {
     private bool _panelOnSelection;
-    private (DateTimeOffset From, DateTimeOffset To)? _pickAnchor;
     private (int First, int Last)? _frameRun;
     private readonly Dictionary<ReachSource, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>> _reach = [];
 
@@ -93,28 +92,15 @@ public sealed partial class DayReviewViewModel
         if (!force && _frameRun is { } shown && Current >= shown.First && Current <= shown.Last)
             return;
 
-        var (first, last) = RunAround(Current);
+        var (first, last) = _timeline.RunAround(Current);
         _frameRun = (first, last);
         var capture = Captures[first];
-        var (from, to) = (capture.Time, Captures[last].Time + CaptureLength(last));
+        var (from, to) = _timeline.Span(first, last);
         FrameSegment = Segment(from, to, capture);
         FrameName = FrameSegment.Name;
         FrameIn = capture.IsActive && !capture.PendingDelete && capture.Site is not null && capture.AppName is { } app ? $"in {app}" : "";
         FrameRangeText = RangeText(from, to);
         FrameLengthText = FrameSegment.LengthText;
-    }
-
-    /// <summary>The captures in the same segment as one: the same app or site (or idle), each starting where the last ends.</summary>
-    private (int First, int Last) RunAround(int index)
-    {
-        var (first, last) = (index, index);
-        while (first > 0 && Joined(first - 1, first))
-            first--;
-        while (last + 1 < Captures.Count && Joined(last, last + 1))
-            last++;
-        return (first, last);
-
-        bool Joined(int a, int b) => Captures[b].Time - Captures[a].Time <= _maxCaptureLength && SameRun(Captures[a], Captures[b]);
     }
 
     // --- the timeline --------------------------------------------------------------------------
@@ -125,9 +111,9 @@ public sealed partial class DayReviewViewModel
     /// </summary>
     public void Click(double seconds, bool shift)
     {
-        if (_range is { } range)
+        if (SelectionSeconds is { } selected)
         {
-            var (start, end) = (SecondsOf(range.Start), SecondsOf(range.End));
+            var (start, end) = selected;
             if (shift)
             {
                 DragEdge(Math.Abs(seconds - start) <= Math.Abs(seconds - end) ? 0 : 1, seconds, finished: true);
@@ -142,14 +128,10 @@ public sealed partial class DayReviewViewModel
     /// <summary>A selection's edge dragged (0 its start, 1 its end), snapped as a drag is; the other edge stays put.</summary>
     public void DragEdge(int edge, double seconds, bool finished)
     {
-        if (_range is not { } range)
+        if (!HasSelection)
             return;
         Stop();
-        var (start, end) = edge == 0 ? (SnapStart(seconds), range.End) : (range.Start, SnapEnd(seconds));
-        if (end <= start)
-            return;
-        SetRange((start, end));
-        if (CaptureAtSeconds(seconds) is { } at)
+        if (_selection.DragEdge(edge, seconds) && _timeline.CaptureAt(seconds) is { } at)
             MoveTo(at);
     }
 
@@ -163,23 +145,18 @@ public sealed partial class DayReviewViewModel
             if (_projectTime.Blocks.FirstOrDefault(b => b.Start <= at && at < b.End) is { } block)
                 range = (block.Start, block.End);
         }
-        else if (CaptureAtSeconds(seconds) is { } index)
+        else if (_timeline.CaptureAt(seconds) is { } index)
         {
-            var (first, last) = RunAround(index);
-            range = (Captures[first].Time, Captures[last].Time + CaptureLength(last));
+            var (first, last) = _timeline.RunAround(index);
+            range = _timeline.Span(first, last);
         }
-        else if (Captures.Count > 0)
+        else
         {
             // Nothing recorded there: the gap between the captures around it.
-            var at = TimeAt(seconds);
-            var before = Enumerable.Range(0, Captures.Count).LastOrDefault(i => Captures[i].Time < at, -1);
-            var after = before + 1;
-            if (before >= 0 && after < Captures.Count)
-                range = (Captures[before].Time + CaptureLength(before), Captures[after].Time);
+            range = _timeline.GapAt(seconds);
         }
         if (range is not { } r || r.End <= r.Start)
             return;
-        _anchor = null;
         SelectRange(r.Start, r.End);
         ShowSelectionPanel(true);
     }
@@ -193,31 +170,10 @@ public sealed partial class DayReviewViewModel
     /// </summary>
     public void Pick(DateTimeOffset from, DateTimeOffset to, bool extend)
     {
-        if (extend && _pickAnchor is { } picked && _range is { } range)
-        {
-            var inside = from >= range.Start && to <= range.End;
-            // The selection moved on since that row was picked (its ends typed or dragged): its far end anchors instead.
-            (DateTimeOffset From, DateTimeOffset To) anchor = picked.From >= range.Start && picked.To <= range.End ? picked
-                : to > range.End ? (range.Start, range.Start) : (range.End, range.End);
-            if (inside && (from == range.Start || to == range.End))
-            {
-                if (from == range.Start && to == range.End)
-                {
-                    ClearSelection();
-                    return;
-                }
-                var (start, end) = from == range.Start ? (to, range.End) : (range.Start, from);
-                // Letting go of the row picked first: the row now at that end takes its place.
-                if (anchor == (from, to))
-                    _pickAnchor = PickedRowAt(from == range.Start ? start : end, atStart: from == range.Start);
-                SelectRange(start, end);
-                return;
-            }
-            SelectRange(anchor.From < from ? anchor.From : from, anchor.To > to ? anchor.To : to);
-            return;
-        }
-        _pickAnchor = (from, to);
-        SelectRange(from, to);
+        if (_selection.Pick(from, to, extend, PickedRowAt) is { } range)
+            SelectRange(range.Start, range.End);
+        else
+            ClearSelection();
     }
 
     /// <summary>The segment or marked range starting (or ending) at a moment, as picked rows are kept; null if none does.</summary>
@@ -234,30 +190,30 @@ public sealed partial class DayReviewViewModel
 
     /// <summary>What a row's menu acts on: the selection, when the row is inside it; otherwise the row's own time.</summary>
     public (DateTimeOffset Start, DateTimeOffset End) MenuTarget(SegmentRow row) =>
-        _range is { } range && row.From >= range.Start && row.To <= range.End ? range : (row.From, row.To);
+        _selection.Contains(row.From, row.To) ? _selection.Range!.Value : (row.From, row.To);
 
-    public bool CanExtendSelectionTo(SegmentRow row) => _range is { } range && (row.From < range.Start || row.To > range.End);
+    public bool CanExtendSelectionTo(SegmentRow row) => HasSelection && !_selection.Contains(row.From, row.To);
 
     public void ExtendSelectionTo(SegmentRow row)
     {
-        if (_range is { } range)
-            SelectRange(row.From < range.Start ? row.From : range.Start, row.To > range.End ? row.To : range.End);
+        if (_selection.ExtendedTo(row.From, row.To) is { } range)
+            SelectRange(range.Start, range.End);
     }
 
-    public bool CanStartSelectionAt(SegmentRow row) => _range is { } range && row.From < range.End;
+    public bool CanStartSelectionAt(SegmentRow row) => _selection.Range is { } range && row.From < range.End;
 
     public void StartSelectionAt(SegmentRow row)
     {
-        if (_range is { } range && row.From < range.End)
-            SelectRange(row.From, range.End);
+        if (CanStartSelectionAt(row))
+            SelectRange(row.From, _selection.Range!.Value.End);
     }
 
-    public bool CanEndSelectionAt(SegmentRow row) => _range is { } range && row.To > range.Start;
+    public bool CanEndSelectionAt(SegmentRow row) => _selection.Range is { } range && row.To > range.Start;
 
     public void EndSelectionAt(SegmentRow row)
     {
-        if (_range is { } range && row.To > range.Start)
-            SelectRange(range.Start, row.To);
+        if (CanEndSelectionAt(row))
+            SelectRange(_selection.Range!.Value.Start, row.To);
     }
 
     /// <summary>Sets a stretch of time to a project by hand, or to no project (null).</summary>
@@ -322,7 +278,7 @@ public sealed partial class DayReviewViewModel
     public List<(DateTimeOffset Start, DateTimeOffset End)> AppTime(DayAppRow row)
     {
         var time = row.Program is { } program ? MarkReach.TimeOf(Captures, program, _maxCaptureLength) : [];
-        return SelectionApps.Contains(row) && _range is { } range ? Clip(time, range) : time;
+        return SelectionApps.Contains(row) && _selection.Range is { } range ? Clip(time, range) : time;
     }
 
     /// <summary>Moves the playhead to the first capture kept at or after a moment.</summary>

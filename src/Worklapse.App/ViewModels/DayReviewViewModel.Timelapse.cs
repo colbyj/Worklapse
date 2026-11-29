@@ -41,6 +41,6 @@ public sealed partial class DayReviewViewModel
             .GroupBy(b => b.ProjectId)
             .Select(g => new TimelapseProject(OptionOf(g.Key), g.Select(b => (b.Start, b.End)).ToList()))
             .ToList();
-        return new TimelapseSource(Day, _history.DayRange(Day.Day), _chosenMonitor, FocusOnApplication, view, _range, projects);
+        return new TimelapseSource(Day, _history.DayRange(Day.Day), _chosenMonitor, FocusOnApplication, view, _selection.Range, projects);
     }
 }
