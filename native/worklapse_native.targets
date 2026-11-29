@@ -1,13 +1,16 @@
 <Project>
   <!--
     Builds the native library (the C code in native/src, with libaom, libjpeg-turbo and libwebp linked in
-    statically) as part of building Worklapse.Video, whenever it is missing or older than its sources:
+    statically, and on Linux Tesseract and Leptonica) as part of building Worklapse.Video, whenever it is missing or
+    older than its sources:
       Windows  native/win-x64/worklapse_native.dll, with the vcpkg, CMake and Ninja that ship with Visual Studio
                (or its Build Tools) and its C++ compiler.
       Linux    native/linux-x64/worklapse_native.so, with vcpkg ($VCPKG_ROOT or on the PATH), vcpkg's own CMake
-               and Ninja, and the system's gcc.
+               and Ninja, and the system's gcc and g++.
     The first build takes several minutes while vcpkg builds the libraries; after that, only a change under
     native/ rebuilds anything. See native/README.md for what each platform needs installed.
+    On Linux it also downloads Tesseract's English language data once (tessdata_fast, checked against its SHA-256),
+    which goes beside the executable in tessdata/.
   -->
 
   <PropertyGroup>
@@ -32,16 +35,38 @@
     <WorklapseNativeLibrary>$(WorklapseNativeDir)linux-x64/worklapse_native.so</WorklapseNativeLibrary>
     <WorklapseNativeBuildDir>$(WorklapseNativeDir)src/build-linux</WorklapseNativeBuildDir>
     <WorklapseNativeInstallDir>$(WorklapseNativeDir)vcpkg_installed-linux</WorklapseNativeInstallDir>
+    <!-- Tesseract's English language data, the fast (integer) LSTM model: 4 MB, against 15 MB for tessdata_best,
+         which read no better on screens at nearly three times the time. Pinned to the 4.1.0 release by its hash. -->
+    <WorklapseTessdataFile>$(WorklapseNativeDir)linux-x64/tessdata/eng.traineddata</WorklapseTessdataFile>
+    <WorklapseTessdataUrl>https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/eng.traineddata</WorklapseTessdataUrl>
+    <WorklapseTessdataSha256>7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2</WorklapseTessdataSha256>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(WorklapseNativeLibrary)' != ''">
     <WorklapseNativeInput Include="$(WorklapseNativeDir)src/*.c;$(WorklapseNativeDir)src/*.h;$(WorklapseNativeDir)src/CMakeLists.txt" />
-    <WorklapseNativeInput Include="$(WorklapseNativeDir)vcpkg.json;$(WorklapseNativeDir)vcpkg-configuration.json;$(MSBuildThisFileFullPath)" />
+    <WorklapseNativeInput Include="$(WorklapseNativeDir)vcpkg.json;$(WorklapseNativeDir)vcpkg-configuration.json;$(WorklapseNativeDir)ports/**/*;$(MSBuildThisFileFullPath)" />
 
     <!-- Copied next to every assembly that uses Worklapse.Video. Declared even before the first native build
          has produced it, so a fresh clone gets it copied in the same build. -->
     <None Include="$(WorklapseNativeLibrary)" Link="$(WorklapseNativeFileName)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(WorklapseTessdataFile)' != ''">
+    <None Include="$(WorklapseTessdataFile)" Link="tessdata/eng.traineddata" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="FetchTesseractData"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(WorklapseTessdataFile)' != '' and '$(DesignTimeBuild)' != 'true' and !Exists('$(WorklapseTessdataFile)')">
+    <PropertyGroup>
+      <_TessdataFolder>$([System.IO.Path]::GetDirectoryName('$(WorklapseTessdataFile)'))</_TessdataFolder>
+    </PropertyGroup>
+    <Message Importance="high" Text="Downloading Tesseract's English language data (4 MB)" />
+    <DownloadFile SourceUrl="$(WorklapseTessdataUrl)" DestinationFolder="$(_TessdataFolder)" DestinationFileName="eng.traineddata.part" />
+    <!-- Kept only when it's the file expected: a download that changed or broke fails the build instead. -->
+    <VerifyFileHash File="$(_TessdataFolder)/eng.traineddata.part" Hash="$(WorklapseTessdataSha256)" Algorithm="SHA256" />
+    <Move SourceFiles="$(_TessdataFolder)/eng.traineddata.part" DestinationFiles="$(WorklapseTessdataFile)" />
+  </Target>
 
   <Target Name="BuildWorklapseNative"
           BeforeTargets="BeforeBuild"
@@ -106,7 +131,7 @@ cmake --build &quot;$(WorklapseNativeBuildDir)&quot; || exit /b 1
     <Error Condition="'$(_Vcpkg)' == ''"
            Text="Building worklapse_native.so needs vcpkg (git clone https://github.com/microsoft/vcpkg ~/vcpkg, run ~/vcpkg/bootstrap-vcpkg.sh, then set VCPKG_ROOT=~/vcpkg in ~/.config/environment.d so IDEs started from the desktop see it too); see native/README.md." />
 
-    <Message Importance="high" Text="Building worklapse_native.so (the first time, vcpkg builds libaom, libjpeg-turbo and libwebp: several minutes)" />
+    <Message Importance="high" Text="Building worklapse_native.so (the first time, vcpkg builds libaom, libjpeg-turbo, libwebp, Leptonica and Tesseract: several minutes)" />
 
     <!-- The libraries, versions pinned by vcpkg-configuration.json, into native/vcpkg_installed-linux. -->
     <Exec Command="&quot;$(_Vcpkg)&quot; install --triplet $(WorklapseNativeTriplet) --x-install-root=&quot;$(WorklapseNativeInstallDir)&quot;"
