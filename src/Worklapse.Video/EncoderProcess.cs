@@ -3,20 +3,23 @@ using System.Runtime.InteropServices;
 
 namespace Worklapse.Video;
 
-/// <summary>How to start the encoder process: an executable, and the arguments that make it one (<see cref="EncoderWorker"/>).</summary>
+/// <summary>
+/// How to start the encoder process: an executable, and the arguments that make it one (<see cref="EncoderWorker"/>). The
+/// screen reading processes are started the same way (<see cref="ScreenReaderWorker"/>).
+/// </summary>
 public sealed record EncoderCommand(string FileName, IReadOnlyList<string> Arguments)
 {
     /// <summary>
-    /// The running executable started with <see cref="EncoderWorker.Argument"/>: Worklapse itself (compiled ahead of time
-    /// when published), or the dotnet host and the app's assembly when it runs through that (dotnet Worklapse.dll,
-    /// dotnet run).
+    /// The running executable started with <paramref name="argument"/> (by default <see cref="EncoderWorker.Argument"/>):
+    /// Worklapse itself (compiled ahead of time when published), or the dotnet host and the app's assembly when it runs
+    /// through that (dotnet Worklapse.dll, dotnet run).
     /// </summary>
-    public static EncoderCommand ThisExecutable()
+    public static EncoderCommand ThisExecutable(string argument = EncoderWorker.Argument)
     {
         var path = Environment.ProcessPath ?? throw new InvalidOperationException("The running executable is unknown.");
         return Path.GetFileNameWithoutExtension(path) == "dotnet"
-            ? new EncoderCommand(path, [Environment.GetCommandLineArgs()[0], EncoderWorker.Argument])
-            : new EncoderCommand(path, [EncoderWorker.Argument]);
+            ? new EncoderCommand(path, [Environment.GetCommandLineArgs()[0], argument])
+            : new EncoderCommand(path, [argument]);
     }
 }
 

@@ -1,0 +1,19 @@
+{
+  "name": "tesseract",
+  "version": "5.5.3",
+  "description": "Tesseract's library for reading text in pictures held in memory: without libcurl, libarchive, the legacy engine, its viewer and the training tools.",
+  "homepage": "https://github.com/tesseract-ocr/tesseract",
+  "license": "Apache-2.0",
+  "supports": "linux",
+  "dependencies": [
+    "leptonica",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}

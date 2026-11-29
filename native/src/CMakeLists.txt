@@ -26,10 +26,24 @@ else()
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Reading text for suggestions: Windows has its own OCR, Linux gets Tesseract (with Leptonica, which it reads
+    # pictures through). Tesseract is C++, so the library is linked as C++; Worklapse's own code stays C.
+    enable_language(CXX)
+    find_package(Tesseract CONFIG REQUIRED)
+    target_sources(worklapse_native PRIVATE ocr.c)
+    target_link_libraries(worklapse_native PRIVATE Tesseract::libtesseract)
+    # The C++ runtime linked in too, so the library still needs only libc and libm: no libstdc++ of a particular
+    # version on the machine it runs on.
+    set_target_properties(worklapse_native PROPERTIES LINKER_LANGUAGE CXX)
     target_link_options(worklapse_native PRIVATE
-        # Only the wl_* functions are exported, not libaom's, libjpeg's and libwebp's: other libraries in the process
-        # (Skia has its own libjpeg and libwebp) can't pick up these copies, nor these theirs.
+        -static-libstdc++
+        -static-libgcc
+        # Only the wl_* functions are exported, not libaom's, libjpeg's, libwebp's or Tesseract's (nor the C++
+        # runtime's): other libraries in the process (Skia has its own libjpeg and libwebp) can't pick up these copies,
+        # nor these theirs.
         "LINKER:--exclude-libs,ALL"
+        # Code nothing calls (Tesseract's and Leptonica's file reading, renderers) is left out.
+        "LINKER:--gc-sections"
         # A missing symbol fails the build here rather than when Worklapse loads the library.
         "LINKER:--no-undefined")
 endif()

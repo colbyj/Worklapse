@@ -1,0 +1,17 @@
+{
+  "name": "leptonica",
+  "version": "1.87.0",
+  "description": "Leptonica without its image file formats: Tesseract gets its pictures from memory, so none of them is needed.",
+  "homepage": "https://github.com/DanBloomberg/leptonica",
+  "license": "BSD-2-Clause",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}

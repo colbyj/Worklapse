@@ -12,9 +12,10 @@ using Worklapse.Video;
 namespace Worklapse.App;
 
 /// <summary>
-/// One executable, three kinds of process: the host (a normal start: the tray, the recorder, everything that runs with no
+/// One executable, four kinds of process: the host (a normal start: the tray, the recorder, everything that runs with no
 /// window; see <see cref="HostApp"/>), the window process it starts when a window is wanted (<see cref="WindowProcess.Argument"/>;
-/// Avalonia runs only there), and the batch encoder's process (<see cref="EncoderWorker.Argument"/>).
+/// Avalonia runs only there), the batch encoder's process (<see cref="EncoderWorker.Argument"/>), and on Linux the screen
+/// reading processes (<see cref="ScreenReaderWorker.Argument"/>).
 /// </summary>
 internal static class Program
 {
@@ -28,6 +29,9 @@ internal static class Program
         // single-instance mutex or lets Velopack install an update.
         if (args is [EncoderWorker.Argument])
             return EncoderWorker.Run();
+        // Likewise a screen reading process (see ScreenReaderProcesses; Linux only).
+        if (args is [ScreenReaderWorker.Argument] && OperatingSystem.IsLinux())
+            return ScreenReaderWorker.Run();
         return RunApp(args);
     }
 

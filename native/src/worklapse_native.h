@@ -2,6 +2,7 @@
 //   av1.c    AV1 video (libaom)
 //   image.c  JPEG and WebP images (libjpeg-turbo, libwebp)
 //   color.c  the colour conversions both use
+//   ocr.c    reading text in pictures (Tesseract; Linux only)
 //
 // Every frame Worklapse hands over is "packed I420" in BT.709 full range:
 //   - the Y (luma) plane, width x height bytes,
@@ -25,7 +26,7 @@
 #define WL_ERROR_LEN 512
 
 // Bump when an exported function's signature or behaviour changes; Worklapse.Video checks it on first use.
-#define WL_ABI_VERSION 5
+#define WL_ABI_VERSION 6
 
 // --- packed I420 frames ---------------------------------------------------------------------------
 
@@ -99,5 +100,10 @@ void wl_i420_709_full_to_601_limited(const uint8_t *i420, int width, int height,
 
 // The reverse, in place: packed I420 in BT.601 limited range to BT.709 full range.
 void wl_i420_601_limited_to_709_full(uint8_t *i420, int width, int height);
+
+// --- reading text (ocr.c; Linux only) --------------------------------------------------------------
+
+// A Tesseract reader; one thread at a time.
+typedef struct wl_ocr wl_ocr;
 
 #endif

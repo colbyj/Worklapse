@@ -18,9 +18,11 @@ At each capture (every 10 seconds by default), while you're at the computer:
 - **The website**, for Firefox, Chrome and Edge: the site's address without its path (for example `github.com`), read
   from the browser's address bar. Private and incognito windows give no site; their window title is still recorded.
 - **Whether you were idle**, and how your monitors were arranged.
-- **Words read off the screen** (Windows only, while Settings ▸ Suggestions ▸ *Text on the screen* is on): the text in
-  the active window, read by Windows' own text recognition on your computer, kept as words (lower case, each once per
-  capture, never the text as it was laid out), only to suggest projects. *Read Past Days* reads the screens of what was
+- **Words read off the screen** (while Settings ▸ Suggestions ▸ *Text on the screen* is on): the text in the active
+  window, read on your computer by Windows' own text recognition, or on Linux by Tesseract, which comes with Worklapse
+  (with its English language data; nothing is downloaded), kept as words (lower case, each once per capture, never the
+  text as it was laid out), only to suggest projects. On Linux the picture of the window goes to a separate Worklapse
+  process that reads it and exits after a few seconds without work; the picture isn't written to disk. *Read Past Days* reads the screens of what was
   recorded before. Apps and sites with *Read screen* off, and the time of projects with *Read the screen during its
   time* off, are never read. A suggestion keeps up to eight of the words it rests on (from titles too), and the
   Suggestions tab shows them; what suggestions learn from words and titles is saved in the history folder as

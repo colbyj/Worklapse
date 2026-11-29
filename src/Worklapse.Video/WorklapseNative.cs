@@ -2,13 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace Worklapse.Video;
 
-/// <summary>Bindings for the native library in native/src (AV1 video, JPEG and WebP images).</summary>
+/// <summary>Bindings for the native library in native/src (AV1 video, JPEG and WebP images, and on Linux reading text).</summary>
 internal static unsafe partial class WorklapseNative
 {
     private const string Library = "worklapse_native";
 
     /// <summary>The wrapper ABI these bindings were written for; checked once on first use.</summary>
-    public const int ExpectedAbiVersion = 5;
+    public const int ExpectedAbiVersion = 6;
 
     public const int ErrorBufferLength = 512;
 
@@ -72,6 +72,22 @@ internal static unsafe partial class WorklapseNative
 
     [LibraryImport(Library, EntryPoint = "wl_image_decode_bgra")]
     public static partial int ImageDecodeBgra(byte* data, int size, int width, int height, byte* bgra, int stride, byte* error);
+
+    [LibraryImport(Library, EntryPoint = "wl_ocr_version")]
+    public static partial nint OcrVersion();
+
+    [LibraryImport(Library, EntryPoint = "wl_ocr_create", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint OcrCreate(string dataFolder, string language, int pageMode, byte* error);
+
+    [LibraryImport(Library, EntryPoint = "wl_ocr_read")]
+    public static partial int OcrRead(nint ocr, byte* gray, int width, int height, int scalePercent, int minConfidence,
+        out byte* text, byte* error);
+
+    [LibraryImport(Library, EntryPoint = "wl_ocr_free_text")]
+    public static partial void OcrFreeText(byte* text);
+
+    [LibraryImport(Library, EntryPoint = "wl_ocr_destroy")]
+    public static partial void OcrDestroy(nint ocr);
 
     private static int _checked;
 
