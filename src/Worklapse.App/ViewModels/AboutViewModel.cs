@@ -29,6 +29,7 @@ public sealed class AboutViewModel(UpdatesViewModel updates)
         new("libaom", "BSD-2-Clause, AOM Patent License 1.0"),
         new("libjpeg-turbo", "IJG, BSD-3-Clause, zlib"),
         new("libwebp", "BSD-3-Clause, Google patent grant"),
+        .. OperatingSystem.IsLinux() ? LinuxReading : [],
         new(".NET runtime", "MIT"),
         new("Avalonia", "MIT"),
         .. OperatingSystem.IsWindows() ? WindowsOnly : [],
@@ -46,6 +47,15 @@ public sealed class AboutViewModel(UpdatesViewModel updates)
     ];
 
     private static readonly ThirdPartyComponent[] WindowsOnly = [new("ANGLE", "BSD-3-Clause")];
+
+    /// <summary>What reads text off the screen on Linux (Windows has its own).</summary>
+    private static readonly ThirdPartyComponent[] LinuxReading =
+    [
+        new("Tesseract", "Apache-2.0"),
+        new("Leptonica", "BSD-2-Clause"),
+        new("GCC runtime libraries", "GPL-3.0 with the GCC Runtime Library Exception"),
+        new("tessdata_fast", "Apache-2.0"),
+    ];
 
     /// <summary>The AppImage's runtime and what's linked into it.</summary>
     private static readonly ThirdPartyComponent[] LinuxOnly =
