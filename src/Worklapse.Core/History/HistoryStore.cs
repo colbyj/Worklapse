@@ -164,8 +164,9 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
             new { mark = onTask, start = start.ToUnixTimeMilliseconds(), end = end.ToUnixTimeMilliseconds() });
 
     /// <summary>
-    /// Deletes the captures marked on <paramref name="day"/> (their frame references and screen words go with them), and the
-    /// apps and sites left without captures unless marked on-task or excluded, linked to a project or opted out of
+    /// Deletes the captures marked on <paramref name="day"/> (their frame references and screen words go with them, and
+    /// what suggestions kept of them: <see cref="SuggestionStore.ForgetDeleted"/>, <see cref="ClassifierFile.Delete"/>), and
+    /// the apps and sites left without captures unless marked on-task or excluded, linked to a project or opted out of
     /// suggestions, so their names go too. Queues
     /// the segments the captures used, for the batch encoder to remove the frames nothing refers to any more from
     /// disk; the video stays there until it does.
@@ -188,8 +189,16 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
             ON CONFLICT (segment_id) DO UPDATE SET generation = generation + 1;
             """, new { start = startMs, end = endMs });
 
+        var deletedMs = db.Connection.Query<long>("SELECT ts_ms FROM captures WHERE pending_delete = 1 AND ts_ms >= $start AND ts_ms < $end;",
+            new { start = startMs, end = endMs }).AsList();
         var deleted = db.Connection.Execute("DELETE FROM captures WHERE pending_delete = 1 AND ts_ms >= $start AND ts_ms < $end;",
             new { start = startMs, end = endMs });
+        if (deleted > 0)
+        {
+            // Their titles and screen words are copied into suggestions' evidence and the saved classifier too.
+            new SuggestionStore(db).ForgetDeleted(deletedMs);
+            ClassifierFile.Delete(db.DataFolder);
+        }
 
         db.Execute("""
             DELETE FROM apps WHERE productive = 0 AND excluded = 0 AND project_id IS NULL AND read_screen = 1 AND learn = 1

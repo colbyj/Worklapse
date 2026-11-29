@@ -155,7 +155,9 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
   job, decoding JPEGs or AV1 segments, cancellable.
 - Words kept: lower case, 3+ characters, not all digits, each once per capture.
 - Deleted: with the capture (cascade, so deletes and reclaim cover it), and for every capture of an app, site or project whose
-  reading is turned off, and when time is set to a project with reading off.
+  reading is turned off, and when time is set to a project with reading off. Their copies go with them (2026-11-29, the
+  review's finding 1): the evidence words of the stretches over that time, decided ones too, and the saved classifier
+  (`classifier.bin`); see PROJECT.md, *How the suggestion classifier is kept*.
 
 ### Day review
 

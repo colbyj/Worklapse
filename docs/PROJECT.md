@@ -418,9 +418,33 @@ label) and an XxHash64 of it; written with `BinaryWriter` (little-endian on ever
 engine's turn right after training (~20 ms for 7 MB on the developer's history), to `classifier.bin.<pid>.tmp`, flushed
 to disk and renamed over the old one, so a reader sees the old file or the new. A missing file, another version or
 another key means training again, silently; a damaged, cut-short or unreadable one too, logged once per window
-process; a file that can't be written is logged once and the classifier is kept in memory. It holds words read off
-screens, like `screen_words`: a change that deletes words (a capture deleted, Read screen turned off) changes the key,
-so the next training writes over it.
+process; a file that can't be written is logged once and the classifier is kept in memory.
+
+**Deleted words and captures** (2026-11-29, after the outside review's finding 1). Words read off screens and window
+titles are copied out of their captures in two places, and those copies go when they are deleted for good, in the
+same transaction (`ScreenWordStore.Prune` and every store that calls it: Read screen turned off for an app, site or
+project, time given to a project with reading off by hand, a link or a title rule; and `HistoryStore.DeleteMarked`):
+
+- **`suggestions.evidence`** (up to 8 words a stretch, shown on the Suggestions tab): every stretch over a deleted
+  capture's time, open or decided, keeps only the evidence words its time still holds (`SuggestionStore.ForgetDeleted`;
+  a screen word still on one of its captures' screens, an app, site or title word still on one of its captures). Decided
+  stretches stay, without those words: they are kept so what was decided isn't offered again, and when only part of
+  a rejected stretch's time is deleted, the rest would otherwise be offered again. `Replace` checks the evidence it
+  stores the same way, for words deleted while the day was being worked out. Day review's undo never keeps a
+  suggestion's evidence (`UndoHistory`'s unkept columns), or undoing an edit that deleted words would put them back.
+- **`classifier.bin`** (and any `classifier.bin.*.tmp` a write left) is deleted (`ClassifierFile.Delete`); the next
+  window process trains again, and the one running trains again when its key changes. To make sure no window process
+  saves a classifier trained on the deleted words after the file was deleted, the file is deleted inside the write
+  transaction that deletes the words, and the engine saves only while holding the database's write lock, after working
+  its key out again (`SuggestionEngine.Save`): a deletion committed first changes the key (it changes what training
+  reads), so nothing is saved; one that comes later waits for the save and deletes the file. The database's lock works
+  across processes, so this holds for two window processes overlapping (one closing as the next starts) and for the
+  host, though only window processes delete or save today.
+
+Nothing else keeps a read word: the log never holds words or titles, exports don't include evidence, `_workedOut`
+holds counts, and the window process's views hold the evidence shown until they reload. What's left: the database's
+write-ahead log holds the pages as they were before a prune until a checkpoint writes over them; only deleting
+captures empties it (`SpaceReclaimer.TruncateLog`, run by the host's encoder after a delete).
 
 ### How plugging monitors in and out is handled
 

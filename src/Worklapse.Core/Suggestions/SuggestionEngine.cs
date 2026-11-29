@@ -1,5 +1,6 @@
 using System.Globalization;
 using Dapper;
+using Microsoft.Data.Sqlite;
 using Worklapse.Core.Diagnostics;
 using Worklapse.Core.History;
 using Worklapse.Core.Projects;
@@ -180,9 +181,9 @@ public sealed class SuggestionEngine
             classifier = ProjectClassifier.Train(Examples(history, optOuts, maxCaptureLength));
             try
             {
-                ClassifierFile.Write(path, key, classifier);
+                Save(history, key, optOuts, maxCaptureLength, classifier);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
             {
                 if (!_saveProblemLogged)
                     Log.Error($"The suggestion classifier couldn't be saved to '{path}'; the next window trains it again.", e);
@@ -191,6 +192,24 @@ public sealed class SuggestionEngine
         }
         _trained = (key, classifier);
         return classifier;
+    }
+
+    /// <summary>
+    /// Saves a classifier just trained under <paramref name="key"/>, unless what training read has changed since (the key
+    /// worked out again differs): words or captures deleted meanwhile may be in it. Checked and written holding the
+    /// database's write lock, as the deletions that delete the file do theirs (<see cref="ClassifierFile.Delete"/>), so a
+    /// deletion either came first, and is seen here, or waits for the file and deletes it; in any window process.
+    /// </summary>
+    /// <returns>Whether it was saved.</returns>
+    internal static bool Save(HistoryStore history, string key, SuggestionOptOuts optOuts, TimeSpan maxCaptureLength,
+        ProjectClassifier classifier)
+    {
+        var db = history.Database;
+        using var transaction = db.InTransaction ? null : db.BeginTransaction(); // immediate: takes the write lock
+        if (Key(history, optOuts, maxCaptureLength) != key)
+            return false;
+        ClassifierFile.Write(ClassifierFile.PathIn(db.DataFolder), key, classifier);
+        return true; // nothing written to the database: the transaction only held the lock
     }
 
     /// <summary>What training learns from: each project's starter example, then each labelled day's, read a day at a time.</summary>

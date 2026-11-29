@@ -77,7 +77,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         _history = history;
         _settings = settings;
         _suggestionEngine = suggestionEngine;
-        _undo = new UndoHistory(history.Database, UndoneTables);
+        _undo = new UndoHistory(history.Database, UndoneTables, UnkeptColumns);
         _focusOnApplication = settings.Current.ReviewFocusOnApplication;
         _panelWidth = settings.Current.ReviewPanelWidth;
         _capturesDeleted = capturesDeleted;

@@ -16,6 +16,12 @@ public sealed partial class DayReviewViewModel
     private static readonly string[] UndoneTables =
         ["project_spans", "suggestions", "suggestion_breaks", "apps", "sites", "captures", "project_notes", "day_notes", "timesheet"];
 
+    /// <summary>
+    /// What undo never puts back: a suggestion's evidence, which holds words read off screens and from window titles; an
+    /// edit may have deleted them for good (time given to a project whose screen isn't read).
+    /// </summary>
+    private static readonly string[] UnkeptColumns = ["suggestions.evidence"];
+
     private readonly UndoHistory _undo;
 
     public bool CanUndo => _undo.CanUndo;

@@ -57,6 +57,9 @@ public sealed class WorklapseDatabase : IDisposable
 
     public SqliteTransaction BeginTransaction() => Connection.BeginTransaction();
 
+    /// <summary>Whether a transaction is open on the connection (<see cref="BeginTransaction"/>).</summary>
+    public bool InTransaction => (Connection as OpenTransactionConnection)?.OpenTransaction is not null;
+
     public void Dispose() => Connection.Dispose();
 
     /// <summary>

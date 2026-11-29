@@ -1,5 +1,6 @@
 using System.IO.Hashing;
 using System.Text;
+using Worklapse.Core.Diagnostics;
 
 namespace Worklapse.Core.Suggestions;
 
@@ -19,6 +20,27 @@ internal static class ClassifierFile
     private static ReadOnlySpan<byte> Magic => "WLCF"u8;
 
     public static string PathIn(string dataFolder) => Path.Combine(dataFolder, FileName);
+
+    /// <summary>
+    /// Deletes the classifier saved in <paramref name="dataFolder"/>, and any temporary file a write left: they hold words
+    /// read off screens and window titles, so they go when those are deleted for good. Called inside the write
+    /// transaction that deletes them, so that no window process can be saving one meanwhile (the engine saves only while
+    /// holding the database's write lock, <see cref="SuggestionEngine"/>). The next window process trains again. A file
+    /// that can't be deleted is logged, and the deletion that asked for it goes on: the next training writes over it.
+    /// </summary>
+    public static void Delete(string dataFolder)
+    {
+        try
+        {
+            File.Delete(PathIn(dataFolder));
+            foreach (var temporary in Directory.EnumerateFiles(dataFolder, FileName + ".*.tmp"))
+                File.Delete(temporary);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"The saved suggestion classifier in '{dataFolder}' couldn't be deleted; it's replaced when it's trained again.", e);
+        }
+    }
 
     /// <summary>
     /// The classifier saved at <paramref name="path"/> under <paramref name="key"/>; null when there is none, or it was

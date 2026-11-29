@@ -7,7 +7,8 @@ namespace Worklapse.Core.Suggestions;
 /// <summary>
 /// The words read off captures' screens (<see cref="ScreenWords"/>), kept only where reading is allowed: not for an app or
 /// site with reading off, nor for time whose project has reading off (by a range set by hand, a title rule or a link, in
-/// that order, as <see cref="ProjectTimeline"/> decides). Words go with their capture when it's deleted.
+/// that order, as <see cref="ProjectTimeline"/> decides). Words go with their capture when it's deleted. Their copies
+/// (suggestions' evidence, the saved classifier) go wherever they are deleted.
 /// Uses the connection it's given, from one thread at a time.
 /// </summary>
 public sealed class ScreenWordStore(WorklapseDatabase db)
@@ -71,24 +72,35 @@ public sealed class ScreenWordStore(WorklapseDatabase db)
     public bool ReadsScreenFor(long projectId) =>
         db.Connection.ExecuteScalar<bool>("SELECT read_screen FROM projects WHERE id = $id;", new { id = projectId });
 
-    private int Delete(List<long> captureIds)
+    /// <summary>
+    /// Deletes the words of these captures, and every other copy of them: the evidence of the suggestions over their time
+    /// (<see cref="SuggestionStore.ForgetDeleted"/>) and the saved classifier (<see cref="ClassifierFile.Delete"/>). In one
+    /// transaction, the caller's if it holds one.
+    /// </summary>
+    private int Delete(List<(long Id, long Ms)> captures)
     {
-        for (var i = 0; i < captureIds.Count; i += DeleteBatch)
-            db.Execute($"DELETE FROM screen_words WHERE capture_id IN ({string.Join(",", captureIds.Skip(i).Take(DeleteBatch))});");
-        return captureIds.Count;
+        if (captures.Count == 0)
+            return 0;
+        using var transaction = db.InTransaction ? null : db.BeginTransaction();
+        for (var i = 0; i < captures.Count; i += DeleteBatch)
+            db.Execute($"DELETE FROM screen_words WHERE capture_id IN ({string.Join(",", captures.Skip(i).Take(DeleteBatch).Select(c => c.Id))});");
+        new SuggestionStore(db).ForgetDeleted(captures.Select(c => c.Ms).ToList());
+        ClassifierFile.Delete(db.DataFolder);
+        transaction?.Commit();
+        return captures.Count;
     }
 
     /// <summary>Whether the screen may be read for a capture, before reading it (the same rules as <see cref="Set"/>).</summary>
     public bool MayRead(long captureId) => Forbidden($"c.id = {captureId}").Count == 0;
 
-    /// <summary>The captures matching <paramref name="where"/> (on captures c) whose screens may not be read.</summary>
-    private List<long> Forbidden(string where)
+    /// <summary>The captures matching <paramref name="where"/> (on captures c) whose screens may not be read, with their times.</summary>
+    private List<(long Id, long Ms)> Forbidden(string where)
     {
         var projects = new ProjectStore(db);
         var unread = projects.GetProjects().Where(p => !p.ReadScreen).Select(p => p.Id).ToHashSet();
         var rules = new TitleRuleSet(unread.Count > 0 ? projects.GetTitleRules() : []);
 
-        var forbidden = new List<long>();
+        var forbidden = new List<(long, long)>();
         var candidates = new List<(long Id, long Ms, long? Project)>();
         // Not buffered: a prune goes over every capture with words.
         foreach (var row in db.Connection.Query<ReadingRow>($"""
@@ -101,7 +113,7 @@ public sealed class ScreenWordStore(WorklapseDatabase db)
         {
             if (row.AppReads == 0 || row.SiteReads == 0)
             {
-                forbidden.Add(row.Id);
+                forbidden.Add((row.Id, row.TsMs));
                 continue;
             }
             if (unread.Count == 0)
@@ -122,7 +134,7 @@ public sealed class ScreenWordStore(WorklapseDatabase db)
                     s++;
                 var byHand = s < spans.Count && spans[s].Start.ToUnixTimeMilliseconds() <= ms;
                 if ((byHand ? spans[s].ProjectId : linked) is { } project && unread.Contains(project))
-                    forbidden.Add(id);
+                    forbidden.Add((id, ms));
             }
         }
         return forbidden;

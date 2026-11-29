@@ -21,7 +21,11 @@ public sealed class UndoHistory
     private bool _recording;
 
     /// <param name="tables">The tables edits change. Each needs a primary key (rowid alone isn't kept by VACUUM).</param>
-    public UndoHistory(WorklapseDatabase db, IEnumerable<string> tables)
+    /// <param name="unkept">
+    /// Columns ("table.column") whose values are never kept, since what they hold may be deleted for good meanwhile (words
+    /// read off screens): undoing leaves them as they are, and a row put back has them empty.
+    /// </param>
+    public UndoHistory(WorklapseDatabase db, IEnumerable<string> tables, IEnumerable<string>? unkept = null)
     {
         _db = db;
         _db.Execute("""
@@ -31,8 +35,9 @@ public sealed class UndoHistory
             CREATE TEMP TABLE IF NOT EXISTS undo_log (id INTEGER PRIMARY KEY, step INTEGER NOT NULL, sql TEXT NOT NULL);
             DELETE FROM temp.undo_log;
             """);
+        var notKept = (unkept ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var table in tables)
-            CreateTriggers(table);
+            CreateTriggers(table, notKept);
     }
 
     /// <summary>What <see cref="Undo"/> would undo, as the edit was named; null when there's nothing to undo.</summary>
@@ -119,9 +124,9 @@ public sealed class UndoHistory
     /// <summary>
     /// Triggers that log, for each row inserted, updated or deleted in <paramref name="table"/> while recording, the SQL
     /// putting it back: delete what was inserted, set back what was updated (the columns that changed), insert what was
-    /// deleted. Rows are found by the table's primary key.
+    /// deleted. Rows are found by the table's primary key. The columns in <paramref name="unkept"/> are left out.
     /// </summary>
-    private void CreateTriggers(string table)
+    private void CreateTriggers(string table, IReadOnlySet<string> unkept)
     {
         var columns = new List<(string Name, int Key)>();
         using (var info = _db.Command($"PRAGMA main.table_info({Name(table)});"))
@@ -136,11 +141,12 @@ public sealed class UndoHistory
         string Where(string row) => "' WHERE " + string.Join(" || ' AND ", key.Select(k => $"{Name(k)} = ' || quote({row}.{Name(k)})")) + " || ';'";
         var inserted = $"'DELETE FROM main.{Name(table)}' || {Where("new")}";
         // The key set to itself first, so the list of changed columns that follows never starts with a comma.
+        bool Kept(string column) => !unkept.Contains($"{table}.{column}");
         var updated = $"'UPDATE main.{Name(table)} SET {Name(key[0])} = {Name(key[0])}'"
-            + string.Concat(columns.Select(c => $" || CASE WHEN old.{Name(c.Name)} IS NOT new.{Name(c.Name)} THEN ', {Name(c.Name)} = ' || quote(old.{Name(c.Name)}) ELSE '' END"))
+            + string.Concat(columns.Where(c => Kept(c.Name)).Select(c => $" || CASE WHEN old.{Name(c.Name)} IS NOT new.{Name(c.Name)} THEN ', {Name(c.Name)} = ' || quote(old.{Name(c.Name)}) ELSE '' END"))
             + $" || {Where("new")}";
         var deleted = $"'INSERT INTO main.{Name(table)} ({string.Join(", ", columns.Select(c => Name(c.Name)))}) VALUES (' || "
-            + string.Join(" || ', ' || ", columns.Select(c => $"quote(old.{Name(c.Name)})")) + " || ');'";
+            + string.Join(" || ', ' || ", columns.Select(c => Kept(c.Name) ? $"quote(old.{Name(c.Name)})" : "''''''")) + " || ');'";
 
         foreach (var (operation, reversal) in new[] { ("INSERT", inserted), ("UPDATE", updated), ("DELETE", deleted) })
             _db.Execute($"""

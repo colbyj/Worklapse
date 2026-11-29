@@ -110,7 +110,8 @@ public sealed class SuggestionStore(WorklapseDatabase db)
     /// Makes <paramref name="computed"/> the open stretches and breaks starting from start up to end: the open ones there
     /// before go (not stretches whose project was chosen), except that one computed again unchanged keeps its id, so a
     /// click on it made meanwhile still finds it; a computed one matching one decided already (<see cref="SameOverlap"/>)
-    /// is left out.
+    /// is left out. Evidence words no longer recorded in a stretch's time are left out (<see cref="StillRecorded"/>):
+    /// they were deleted while the day was being worked out.
     /// </summary>
     public void Replace(DateTimeOffset start, DateTimeOffset end, DaySuggestions computed)
     {
@@ -129,7 +130,7 @@ public sealed class SuggestionStore(WorklapseDatabase db)
                     UPDATE suggestions SET confidence = $confidence, least_sure_ms = $leastSure, evidence = $evidence WHERE id = $id;
                     """,
                     new { id = same.Id, confidence = stretch.Confidence, leastSure = stretch.LeastSure.ToUnixTimeMilliseconds(),
-                        evidence = string.Join(' ', stretch.Evidence) });
+                        evidence = string.Join(' ', StillRecorded(stretch.Start, stretch.End, stretch.Evidence)) });
                 continue;
             }
             db.Connection.Execute("""
@@ -138,7 +139,7 @@ public sealed class SuggestionStore(WorklapseDatabase db)
                 """,
                 new { start = stretch.Start.ToUnixTimeMilliseconds(), end = stretch.End.ToUnixTimeMilliseconds(), project = stretch.ProjectId,
                     confidence = stretch.Confidence, leastSure = stretch.LeastSure.ToUnixTimeMilliseconds(),
-                    evidence = string.Join(' ', stretch.Evidence) });
+                    evidence = string.Join(' ', StillRecorded(stretch.Start, stretch.End, stretch.Evidence)) });
         }
         Delete("suggestions", openStretches.Where(o => !kept.Contains(o.Id)).Select(o => o.Id));
 
@@ -194,6 +195,77 @@ public sealed class SuggestionStore(WorklapseDatabase db)
         var decided = before.Breaks.Where(b => !b.IsOpen).ToList();
         return computed.Breaks.Where(b => !decided.Any(d => Overlap(d.Start, d.End, b.Start, b.End) is var overlap
             && overlap > TimeSpan.Zero && overlap >= (b.End - b.Start) * SameOverlap));
+    }
+
+    /// <summary>
+    /// After captures or the words read off them were deleted for good: every stretch, open or decided, over one of
+    /// <paramref name="deletedMs"/> (the deleted captures' times) loses the evidence words its time no longer holds, so
+    /// a deleted word or title isn't kept here either. Decided stretches stay, without those words: they are kept so
+    /// what was decided isn't offered again, and what's left of their time could be. Inside the caller's transaction.
+    /// </summary>
+    internal void ForgetDeleted(IReadOnlyCollection<long> deletedMs)
+    {
+        if (deletedMs.Count == 0)
+            return;
+        var times = deletedMs.Order().ToArray();
+        var stretches = db.Connection.QueryByPosition<(long Id, long Start, long End, string Evidence)>("""
+            SELECT id, start_ms, end_ms, evidence FROM suggestions WHERE evidence <> '' AND end_ms > $first AND start_ms <= $last;
+            """,
+            r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3)), ("first", times[0]), ("last", times[^1])).ToList();
+        foreach (var (id, start, end, evidence) in stretches)
+        {
+            // The first deleted time at or after the stretch's start: inside it?
+            var i = Array.BinarySearch(times, start);
+            if (i < 0)
+                i = ~i;
+            if (i == times.Length || times[i] >= end)
+                continue;
+            var words = evidence.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var kept = StillRecorded(Time(start), Time(end), words);
+            if (kept.Count != words.Length)
+                db.Connection.Execute("UPDATE suggestions SET evidence = $evidence WHERE id = $id;", new { id, evidence = string.Join(' ', kept) });
+        }
+    }
+
+    /// <summary>
+    /// The evidence words (<see cref="CaptureWords"/>) that the captures from start up to end still hold: an app, site or
+    /// window title word one of them has, or a word read off one of their screens.
+    /// </summary>
+    private List<string> StillRecorded(DateTimeOffset start, DateTimeOffset end, IReadOnlyList<string> evidence)
+    {
+        var kept = new List<string>();
+        HashSet<string>? recorded = null; // the words of their apps, sites and titles, read when first needed
+        foreach (var word in evidence)
+        {
+            bool still;
+            if (word.StartsWith(CaptureWords.ScreenPrefix, StringComparison.Ordinal))
+                still = db.Connection.ExecuteScalar<bool>("""
+                    SELECT EXISTS (SELECT 1 FROM captures c JOIN screen_words w ON w.capture_id = c.id
+                                   WHERE c.ts_ms >= $start AND c.ts_ms < $end AND instr(' ' || w.words || ' ', $word) > 0);
+                    """,
+                    new { start = start.ToUnixTimeMilliseconds(), end = end.ToUnixTimeMilliseconds(),
+                        word = $" {word[CaptureWords.ScreenPrefix.Length..]} " });
+            else
+                still = (recorded ??= Recorded(start, end)).Contains(word);
+            if (still)
+                kept.Add(word);
+        }
+        return kept;
+    }
+
+    /// <summary>The app, site and window title words of the captures from start up to end.</summary>
+    private HashSet<string> Recorded(DateTimeOffset start, DateTimeOffset end)
+    {
+        var words = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (app, site, title) in db.Connection.QueryByPosition<(string? App, string? Site, string? Title)>("""
+                     SELECT DISTINCT a.exe_name, s.domain, c.window_title
+                     FROM captures c LEFT JOIN apps a ON a.id = c.app_id LEFT JOIN sites s ON s.id = c.site_id
+                     WHERE c.ts_ms >= $start AND c.ts_ms < $end;
+                     """,
+                     r => (r.GetStringOrNull(0), r.GetStringOrNull(1), r.GetStringOrNull(2)),
+                     ("start", start.ToUnixTimeMilliseconds()), ("end", end.ToUnixTimeMilliseconds())))
+            words.UnionWith(CaptureWords.Of(app, site, title));
+        return words;
     }
 
     /// <summary>

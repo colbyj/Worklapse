@@ -30,6 +30,9 @@ public static class PositionalQuery
     public static long? GetInt64OrNull(this SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetInt64(ordinal);
 
+    public static string? GetStringOrNull(this SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
     /// <summary>A day as the database keeps it, yyyy-MM-dd text (see <see cref="DayHandler"/>).</summary>
     public static DateOnly GetDay(this SqliteDataReader reader, int ordinal) => DayHandler.ParseText(reader.GetString(ordinal));
 }
