@@ -3,8 +3,8 @@
 Builds a Worklapse release and publishes it on GitHub, where installed copies find it.
 
 .DESCRIPTION
-Publishes the app with the FolderProfile publish profile, packs it with Velopack (Setup.exe, the full package, and a
-delta from the latest Windows release on GitHub), signs it with Azure Trusted Signing, and uploads it to release
+Runs the tests (stopping if any fails), publishes the app with the FolderProfile publish profile, packs it with
+Velopack (Setup.exe, the full package, and a delta from the latest Windows release on GitHub), signs it with Azure Trusted Signing, and uploads it to release
 v<Version>. The version is the <Version> in src/Worklapse.App/Worklapse.App.csproj; raise it before each release.
 Either OS's script may go first (release-linux.sh is Linux's): the first makes the release (the version must be above
 the latest), the second adds its files to it (the same version, from the same commit).
@@ -126,7 +126,10 @@ if (-not $Unsigned) {
 if ($Test) { Write-Host "Packing a test build of Worklapse $version (channel $channel, unsigned)" }
 else { Write-Host "Releasing Worklapse $version$(if ($latest) { " (latest on GitHub: $latest)" })$(if ($merge) { ', joining its release' })$(if ($Unsigned) { ', unsigned' })" }
 
-# --- Build and pack ------------------------------------------------------------------------------------------------
+# --- Test, build and pack ------------------------------------------------------------------------------------------
+
+# A build whose tests fail isn't packed.
+Invoke-Checked dotnet @('test', (Join-Path $root 'tests\Worklapse.Tests'))
 
 if (Test-Path $releaseFolder) { Remove-Item $releaseFolder -Recurse -Force }
 New-Item -ItemType Directory $releaseFolder | Out-Null

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds a Worklapse release for Linux and publishes it on GitHub, where installed copies find it.
 #
-# Publishes the app with the Linux publish profile, packs it with Velopack (WorklapseApp.AppImage, the full package,
-# and a delta from the latest Linux release on GitHub), and uploads it to release v<Version>. The version is the
-# <Version> in src/Worklapse.App/Worklapse.App.csproj. Either OS's script may go first: the first makes the release
-# (the version must be above the latest), the second adds its files to it (the same version, from the same commit).
+# Runs the tests (stopping if any fails), publishes the app with the Linux publish profile, packs it with Velopack
+# (WorklapseApp.AppImage, the full package, and a delta from the latest Linux release on GitHub), and uploads it to
+# release v<Version>. The version is the <Version> in src/Worklapse.App/Worklapse.App.csproj. Either OS's script may
+# go first: the first makes the release (the version must be above the latest), the second adds its files to it (the
+# same version, from the same commit).
 # There's no signing on Linux.
 #
 # Needs: vpk 1.2.0 (dotnet tool install -g vpk --version 1.2.0, the same version as the Velopack package), curl,
@@ -117,7 +118,10 @@ else
     echo "Releasing Worklapse $version for Linux${latest:+ (latest on GitHub: $latest)}$($merge && echo ', joining its release')"
 fi
 
-# --- Build and pack ------------------------------------------------------------------------------------------------
+# --- Test, build and pack ------------------------------------------------------------------------------------------
+
+# A build whose tests fail isn't packed (set -e stops here).
+dotnet test "$root/tests/Worklapse.Tests"
 
 rm -rf "$release_folder"
 mkdir -p "$release_folder"

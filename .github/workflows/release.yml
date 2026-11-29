@@ -1,6 +1,7 @@
 # Releases Worklapse for Linux and Windows from one commit: run it from the Actions tab (Run workflow, then pick the
 # branch). It runs the same scripts as a release by hand, release/release-linux.sh and then release/release.ps1, so
 # the version is still the <Version> in src/Worklapse.App/Worklapse.App.csproj: raise it and push before running this.
+# Each script runs the tests first and stops if any fails, so a release is never built from a commit that fails them.
 #
 # The Linux job goes first and makes release v<Version>; the Windows job then joins it (the scripts' --merge). They
 # don't run side by side, since both would see no release yet and both try to make it.
