@@ -405,12 +405,12 @@ now lasting between window processes. What's in it, and why:
 | The opt-outs passed in (projects never suggested, apps and sites that don't teach) | They decide what is left out; the database columns behind them are in the key too. |
 | The ranges set by hand, title rules, links, Learn, On-task, Read screen of apps and sites, the projects (name, archived, suggest, read screen, dates), on-task marks by hand | What every example's label and words come from. Read screen is there because turning it off deletes words training read. |
 | The labelled days' captures: count, newest id, idle marking, marks for deletion | New, deleted, idle and marked captures change the examples (before, marking a labelled day's time for deletion kept the old classifier until the window closed). |
-| Captures with screen words, in steps of 1000 (`WordsStep`) | Unchanged: as coarse as before, so Read Past Days doesn't make every window train again while it runs. |
+| The labelled days' captures with screen words, exactly | Words read on a labelled day (Read Past Days) change the examples. Until 2026-11-29 every capture with words was counted, in steps of 1000 (`WordsStep`), so up to 999 captures' words could come or go unnoticed (the review's finding 2: 180 words read, the running window kept its old classifier); words read on other days don't change training, and now don't change the key. ~35 ms on the developer's history, against ~88 ms for the old global count (the whole key: 63 ms, was 130). Each day's captures are looked up on their own (`UNION ALL`): one `OR` of the 53 days took 110 ms. An index on `screen_words` saved only 6 ms more, so there is none. |
 
-Two things are not exact, on purpose: up to 999 captures' worth of screen words can come or go without training again
-(the same rule as the in-memory cache, but now a later window process doesn't cure it either), and the current day's
-new captures count only from the next day (a labelled day still being recorded would otherwise train again every 10 s;
-marks for deletion on it count at once). Each day's worked-out stamps (`_workedOut`) are not saved: a new window process
+One thing is not exact, on purpose: the current day's new captures, and the words read off them, count only from the
+next day (a labelled day still being recorded would otherwise train again every 10 s; marks for deletion on it count
+at once). Deleting words always changes the key too: deleting captures through their marks, Read screen through the
+apps', sites' and projects' columns, time given to a project with reading off through the ranges, links and rules. Each day's worked-out stamps (`_workedOut`) are not saved: a new window process
 works each day out again once, with the classifier it read.
 
 **The file.** `WLCF`, the version, the key, then the classifier (labels, priors, totals, each word with its counts by

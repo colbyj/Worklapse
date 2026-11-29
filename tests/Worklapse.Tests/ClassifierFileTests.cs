@@ -202,6 +202,44 @@ public class ClassifierFileTests
         Assert.Equal(keys[^1], day.Key);
     }
 
+    [Fact]
+    public void TheKeyCountsEveryWordReadOnALabelledDayAndTodaysOnceItsOver()
+    {
+        using var day = new Labelled();
+        var db = day.History.Database;
+        var words = new ScreenWordStore(db);
+        var yesterday = day.History.LoadDay(Day.AddDays(-1)).Captures;
+        var keys = new List<string> { day.Key };
+        void Changed()
+        {
+            Assert.DoesNotContain(day.Key, keys);
+            keys.Add(day.Key);
+        }
+
+        // One capture of a labelled day read (probe F: 180 of them went unnoticed, the key counting in steps of 1000),
+        // then another: training reads both.
+        Assert.True(words.Set(yesterday[0].Id, ["zephyr"]));
+        Changed();
+        Assert.True(words.Set(yesterday[1].Id, ["zephyr", "quokka"]));
+        Changed();
+        // Words on a day nobody labelled: training doesn't read them.
+        Assert.True(words.Set(day.History.LoadDay(Day).Captures[0].Id, ["quokka"]));
+        Assert.Equal(keys[^1], day.Key);
+
+        // Today labelled while it's recorded: its words, like its new captures, count once the day is over, or the
+        // window would train again at every capture.
+        var recording = new RecordingStore(db);
+        var now = DateTimeOffset.Now.AddMinutes(-2);
+        if (LocalDay.Of(now.LocalDateTime, day.History.DayStart) != day.History.Today)
+            return; // just after the day started: nothing to test
+        var terminal = recording.GetOrAddApp("WindowsTerminal.exe", null);
+        var current = recording.InsertCapture(now, CaptureKind.Active, terminal, "Group label presets by printer type", null);
+        day.Projects.SetSpan(now, now.AddSeconds(10), day.Presayo);
+        keys.Add(day.Key);
+        Assert.True(words.Set(current, ["zephyr"]));
+        Assert.Equal(keys[^1], day.Key);
+    }
+
     /// <summary>Suggestions alike, certainty to the last bit.</summary>
     private sealed class SameSuggestions : IEqualityComparer<DaySuggestions>
     {

@@ -28,9 +28,10 @@ public sealed class ProjectClassifier
     /// <summary>
     /// Changes whenever what training gives or how it's written changes (the constants here, in <see cref="TrainingSet"/>
     /// and in <see cref="CaptureWords"/>, the examples <see cref="SuggestionEngine"/> reads, the format of
-    /// <see cref="Write"/>), so that a classifier saved by another version is trained again.
+    /// <see cref="Write"/>, the key it's saved under), so that a classifier saved by another version is trained again.
+    /// 2: the key counts the labelled days' screen words exactly (was all of them, in steps of 1000).
     /// </summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>Added to every word's count, so a word never seen with a project doesn't rule it out.</summary>
     private const double Smoothing = 0.1;

@@ -17,8 +17,8 @@ public sealed record WorkedOutDay(DateOnly Day, DateTimeOffset Start, DateTimeOf
 /// <summary>
 /// Works out a day's suggestions from what history teaches and keeps them (<see cref="SuggestionStore"/>). The classifier
 /// is trained on every day with ranges set by hand and kept until something it learns from changes (<see cref="Key"/>):
-/// the ranges, links, title rules, projects and opt-outs, the labelled days' captures, the settings training uses (and,
-/// coarsely, the words read off screens). It is saved in the data folder under that key (<see cref="ClassifierFile"/>),
+/// the ranges, links, title rules, projects and opt-outs, the labelled days' captures and the words read off them, the
+/// settings training uses. It is saved in the data folder under that key (<see cref="ClassifierFile"/>),
 /// so the next window process reads it instead of training again. A project is never suggested on a day
 /// outside its dates (<see cref="Project.RunsOn"/>). A day is worked out again only when
 /// the classifier, the day's captures or words, or the settings it uses have changed since; otherwise its suggestions
@@ -27,9 +27,6 @@ public sealed record WorkedOutDay(DateOnly Day, DateTimeOffset Start, DateTimeOf
 /// </summary>
 public sealed class SuggestionEngine
 {
-    /// <summary>Screen words are counted in steps of this many when telling whether to train again.</summary>
-    private const int WordsStep = 1000;
-
     private readonly SemaphoreSlim _turn = new(1, 1);
     private (string Key, ProjectClassifier Classifier)? _trained;
 
@@ -261,9 +258,11 @@ public sealed class SuggestionEngine
 
     /// <summary>
     /// A summary of everything training learns from, which the classifier is kept and saved under: equal keys mean the
-    /// same classifier. Exact, but for two things: the words read off screens are counted in steps of
-    /// <see cref="WordsStep"/> captures with words, and the current day's new captures count once the day is over (each
-    /// would train again while recording; marks for deletion on it count at once).
+    /// same classifier. Exact, but for the current day: its new captures, and the words read off its screens, count once
+    /// the day is over (each would train again while recording); marks for deletion on it count at once. Words are
+    /// counted by capture, which is exact for what's read (a capture's words are written once and not changed); every
+    /// way of deleting them changes something else here too (the captures' marks for deletion, Read screen, a project's
+    /// reading, the ranges, links or title rules), so words read and others deleted at once can't cancel out.
     /// </summary>
     internal static string Key(HistoryStore history, SuggestionOptOuts optOuts, TimeSpan maxCaptureLength)
     {
@@ -282,11 +281,11 @@ public sealed class SuggestionEngine
                 || '|' || (SELECT coalesce(group_concat(domain || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive || ',' || read_screen, ';'), '') FROM sites
                            WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1 OR read_screen = 0)
                 || '|' || (SELECT coalesce(group_concat(id || ',' || name || ',' || archived || ',' || suggest || ',' || read_screen || ',' || coalesce(starts_on, '') || ',' || coalesce(ends_on, ''), ';'), '') FROM projects)
-                || '|' || (SELECT count(*) / {WordsStep} FROM screen_words)
                 || '|' || (SELECT count(*) || ':' || coalesce(sum(id % 1000003 * (task_mark + 1)), 0) FROM captures WHERE task_mark IS NOT NULL);
             """)!;
 
-        // The labelled days' captures, as DayStamp counts a day's: new ones, idle marking, marks for deletion, deletions.
+        // The labelled days' captures, as DayStamp counts a day's: new ones, idle marking, marks for deletion, deletions;
+        // and those with words read off their screens.
         var today = history.Today;
         var past = new List<string>();
         var current = "0";
@@ -299,9 +298,13 @@ public sealed class SuggestionEngine
             else if (day == today)
                 current = range;
         }
+        // Each day's captures on their own (UNION ALL), not one OR of the days: looking each up in screen_words took 110 ms
+        // that way on the developer's history, against 35 ms.
+        var pastCaptures = past.Count > 0 ? string.Join(" UNION ALL ", past.Select(range => $"SELECT id FROM captures WHERE {range}")) : "SELECT 0 AS id WHERE 0";
         var captures = db.ExecuteScalar<string>($"""
             SELECT (SELECT count(*) || ':' || coalesce(max(id), 0) || ':' || coalesce(sum(kind), 0) || ':' || coalesce(sum(pending_delete), 0)
                     FROM captures WHERE {(past.Count > 0 ? string.Join(" OR ", past) : "0")})
+                || ':' || (SELECT count(*) FROM ({pastCaptures}) d WHERE EXISTS (SELECT 1 FROM screen_words w WHERE w.capture_id = d.id))
                 || ':' || (SELECT coalesce(sum(pending_delete), 0) FROM captures WHERE {current});
             """)!;
 
