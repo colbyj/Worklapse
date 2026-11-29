@@ -334,4 +334,47 @@ public class SuggestionTests
         Assert.DoesNotContain(SuggestionBuilder.ForDay(captures, [], Classifier(), SuggestionLimits.Default, Max, optOuts).Stretches,
             s => s.ProjectId == Presayo);
     }
+    [Theory]
+    [InlineData(60)]
+    [InlineData(90)]
+    [InlineData(120)]
+    [InlineData(150)]
+    [InlineData(180)]
+    [InlineData(300)]
+    [InlineData(1200)]
+    public void TimeInAnAppThatDoesntLearnFollowsTheWorkAroundIt(int slackSeconds)
+    {
+        // The review's probe C: A has 60% of the labelled time, B 20%, none 20%. Slack doesn't learn; inside B's work
+        // it used to be guessed as A (the priors) once it ran past two minutes.
+        const long a = 1, b = 2;
+        var classifier = ProjectClassifier.Train([
+            new(new CaptureText("rider64.exe", null, "alpha widget"), a, 3600),
+            new(new CaptureText("git.exe", null, "beta gadget"), b, 1200),
+            new(new CaptureText("firefox.exe", "facebook.com", "Facebook"), null, 1200),
+        ]);
+        var optOuts = SuggestionOptOuts.None with { UnlearnedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "slack.exe" } };
+        var end = 1200 + slackSeconds;
+        List<CaptureRecord> captures = [
+            .. Run(0, 600, "git.exe", "beta gadget"),
+            .. Run(600, 600 + slackSeconds, "slack.exe", "general"),
+            .. Run(600 + slackSeconds, end, "git.exe", "beta gadget"),
+        ];
+
+        var day = SuggestionBuilder.ForDay(captures, [], classifier, SuggestionLimits.Default, Max, optOuts);
+
+        var stretch = Assert.Single(day.Stretches);
+        Assert.Equal((b, 0, end + 5), (stretch.ProjectId, Seconds(stretch.Start), Seconds(stretch.End)));
+        // Certain as B's own windows are: Slack's time says nothing either way.
+        var bOnly = SuggestionBuilder.ForDay(Run(0, 600, "git.exe", "beta gadget").ToList(), [], classifier, SuggestionLimits.Default, Max, optOuts);
+        Assert.Equal(Assert.Single(bOnly.Stretches).Confidence, stretch.Confidence, precision: 12);
+    }
+
+    [Fact]
+    public void TimeInAnAppThatDoesntLearnWithNothingAroundItIsntSuggested()
+    {
+        var optOuts = SuggestionOptOuts.None with { UnlearnedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "slack.exe" } };
+        var captures = Run(0, 1200, "slack.exe", "general").ToList();
+
+        Assert.Empty(SuggestionBuilder.ForDay(captures, [], Classifier(), SuggestionLimits.Default, Max, optOuts).Stretches);
+    }
 }

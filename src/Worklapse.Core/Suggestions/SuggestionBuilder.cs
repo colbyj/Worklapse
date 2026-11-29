@@ -94,7 +94,7 @@ public static class SuggestionBuilder
             }
             var last = StretchEnd(day, first, project, limits.Glance);
             if (!optOuts.UnsuggestedProjects.Contains(project) && !notRunning.Contains(project)
-                && Stretch(day, first, last, project, classifier) is var suggestion
+                && Stretch(day, first, last, project, classifier) is { } suggestion
                 && suggestion.Adds >= MinimumAdds && suggestion.Confidence >= limits.MinimumCertainty)
             {
                 stretches.Add(suggestion);
@@ -149,13 +149,16 @@ public static class SuggestionBuilder
         return last;
     }
 
-    /// <summary>The stretch from piece <paramref name="first"/> to <paramref name="last"/> (both guessed) as a suggestion.</summary>
-    private static Suggestion Stretch(Day day, int first, int last, long project, ProjectClassifier classifier)
+    /// <summary>
+    /// The stretch from piece <paramref name="first"/> to <paramref name="last"/> (both guessed) as a suggestion; null when
+    /// none of its windows learn.
+    /// </summary>
+    private static Suggestion? Stretch(Day day, int first, int last, long project, ProjectClassifier classifier)
     {
         var pieces = day.Pieces;
         var adds = TimeSpan.Zero;
         var (guessedSeconds, certainty) = (0.0, 0.0);
-        var leastSure = pieces[first];
+        Piece? leastSure = null;
         var evidence = new List<IReadOnlyList<string>>();
         for (var k = first; k <= last; k++)
         {
@@ -164,15 +167,18 @@ public static class SuggestionBuilder
                 continue;
             // Guessed as the project, or a glance away: time accepting gives the project.
             adds += piece.Length;
-            if (piece.State != PieceState.Guessed || day.Labels[k] != project)
-                continue;
+            if (piece.State != PieceState.Guessed || !piece.Learns || day.Labels[k] != project)
+                continue; // a window that doesn't learn says nothing about the project
             guessedSeconds += piece.Length.TotalSeconds;
             certainty += piece.Length.TotalSeconds * piece.Certainty;
-            if (piece.Certainty < leastSure.Certainty)
+            if (leastSure is null || piece.Certainty < leastSure.Certainty)
                 leastSure = piece;
             evidence.Add(piece.Words);
         }
-        return new Suggestion(pieces[first].From, pieces[last].To, project, certainty / guessedSeconds, adds, leastSure.From,
+        // Only windows that don't learn: nothing says it's this project's time but its neighbours, and it has none.
+        if (guessedSeconds == 0)
+            return null;
+        return new Suggestion(pieces[first].From, pieces[last].To, project, certainty / guessedSeconds, adds, leastSure!.From,
             classifier.Evidence(evidence, project, EvidenceWords));
     }
 
@@ -213,7 +219,8 @@ public static class SuggestionBuilder
     }
 
     /// <summary>The time one capture stands for, and what's known or guessed about it.</summary>
-    private sealed record Piece(int Capture, DateTimeOffset From, DateTimeOffset To, PieceState State, IReadOnlyList<string> Words)
+    /// <param name="Learns">Whether its window counts (<see cref="SuggestionOptOuts.Learns"/>): one that doesn't has no say.</param>
+    private sealed record Piece(int Capture, DateTimeOffset From, DateTimeOffset To, PieceState State, bool Learns, IReadOnlyList<string> Words)
     {
         public TimeSpan Length => To - From;
 
@@ -239,10 +246,11 @@ public static class SuggestionBuilder
                 var state = useAssignments && assignments[i].IsAssigned ? PieceState.Assigned
                     : capture.IsActive && capture.OnTask ? PieceState.Guessed
                     : PieceState.Away;
-                var words = state == PieceState.Guessed && optOuts.Learns(capture)
+                var learns = optOuts.Learns(capture);
+                var words = state == PieceState.Guessed && learns
                     ? CaptureWords.Of(capture, screenWords?.Invoke(capture.Id))
                     : (IReadOnlyList<string>)[];
-                pieces.Add(new Piece(i, capture.Time, capture.Time + lengths[i], state, words));
+                pieces.Add(new Piece(i, capture.Time, capture.Time + lengths[i], state, learns, words));
             }
 
             // Every label the path may use: the classifier's, none, and whatever is already assigned that day.
@@ -267,6 +275,14 @@ public static class SuggestionBuilder
                     case PieceState.Away:
                         emission[none] = 0;
                         break;
+                    case PieceState.Guessed when !pieces[p].Learns:
+                        // A window that doesn't learn neither teaches nor sways: every label alike, so the time around it
+                        // decides. Asked with no words, the classifier would answer with the priors, the project with
+                        // the most labelled time, which won once such a window lasted a few minutes (the review's finding 4).
+                        for (var l = 0; l < labels.Count; l++)
+                            if (labels[l] is not { } id || !notRunning.Contains(id))
+                                emission[l] = 0;
+                        break;
                     default:
                         var probabilities = classifier.Probabilities(pieces[p].Words);
                         // A project outside its dates isn't a guess: the others share its probability.
@@ -288,7 +304,7 @@ public static class SuggestionBuilder
             for (var p = 0; p < pieces.Count; p++)
             {
                 result[p] = labels[path[p]];
-                if (pieces[p].State == PieceState.Guessed && path[p] < classifier.Labels.Count)
+                if (pieces[p].State == PieceState.Guessed && pieces[p].Learns && path[p] < classifier.Labels.Count)
                     pieces[p].Certainty = Math.Exp(emissions[p][path[p]]);
             }
             return new Day(pieces, result);

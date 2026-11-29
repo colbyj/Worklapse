@@ -125,6 +125,11 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
 - `CaptureFeatures`: the words of a capture. App, site, title words (split on anything not a letter or digit, so
   `bride-of-frankensystem` gives `bride`, `frankensystem`), and screen words (from `screen_words`), each kind kept apart.
   Screen words weigh 0.3 of a title word (tuned on June 17); an app or site with Learn off contributes no words.
+  Guessing, such a window scores every project (and none) alike (2026-11-29, the review's finding 4), so the time around
+  it decides: asked with no words, the classifier answered with the priors, so 2.5 minutes or more of Slack inside B's
+  work was offered as the project with the most labelled time. A stretch of nothing but such windows isn't offered, and
+  they don't count toward a stretch's certainty. The evaluation doesn't move: nothing has Learn off in the developer's
+  data, and it runs without opt-outs.
 - `TrainingSet`: what history teaches. A capture's label is its hand-set range's project, else its link or rule's project; none
   if unproductive or the range has no project. Left out: captures without any of those, projects with Suggest off, apps/sites
   with Learn off, short switches inside a longer range (above). Accepted suggestions are hand-set ranges, so they count.
