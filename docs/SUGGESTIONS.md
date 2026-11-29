@@ -142,6 +142,14 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
 - `BlockBuilder`: per-capture probabilities → blocks, by a Viterbi pass that charges for switching projects (cost 6 in log
   units in the POC; to tune), then the glance and split limits, then breaks and switches as parts. A block whose best
   probability is low is still offered, marked unsure.
+  Since 2026-11-29 (the review's finding 5) each capture's log probabilities count by its length, in 10-second units,
+  against the cost of 6 (`SuggestionBuilder.SwitchCost`, tuned at 10 s captures), as training counts each capture by
+  its length: charged per capture, the same 20 minutes leaning toward another project were their own stretch at 10 s
+  captures and swallowed at 30 s. At exactly 10 s nothing changes. A capture cut short by the next counts less; one
+  before a gap, idle time or the day's end counts for as long as it's taken to last (at most 1.5 intervals, as in
+  training), so up to 1.5 times. On the developer's 53 labelled days (nearly all at 10 s, ~4% of captures before a
+  gap) guess 91.799% → 91.801%, filled 89.388% → 89.383%, both 91.8% / 89.4% rounded; four days move by under half a
+  point. Counting the captures before a gap as one interval instead leaves every figure as it was.
 - `SuggestionStore`: reads and writes the two tables; `Accept` (writes `project_spans` for the block, counting the breaks and
   switches as decided, in one transaction), `Reject`, `SetPart`; recomputes a day's open suggestions, keeping decided ones.
 - `SuggestionEvaluation` (test project): the leave-one-day-out score, runnable on a copy of real data, so a change to the

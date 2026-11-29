@@ -377,4 +377,29 @@ public class SuggestionTests
 
         Assert.Empty(SuggestionBuilder.ForDay(captures, [], Classifier(), SuggestionLimits.Default, Max, optOuts).Stretches);
     }
+    [Theory]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void TheSameHourGivesTheSameStretchesAtAnyCaptureInterval(int interval)
+    {
+        // The review's probe B: 20 minutes of windows leaning 55% toward A in the middle of B's work. At 30 s the switch
+        // cost, charged once per capture, used to outweigh them: one B stretch of an hour.
+        const long a = 1, b = 2;
+        var classifier = ProjectClassifier.Train([
+            new(new CaptureText("term", null, "common alpha"), a, 1000),
+            new(new CaptureText("term", null, "common alpha"), b, 820),
+            new(new CaptureText("term", null, "common beta"), b, 180),
+        ]);
+        var max = TimeSpan.FromSeconds(interval * 1.5);
+        var captures = new List<CaptureRecord>();
+        for (var t = 0; t < 3600; t += interval)
+            captures.Add(Capture(t, "term", t is >= 1200 and < 2400 ? "common alpha" : "beta"));
+
+        var day = SuggestionBuilder.ForDay(captures, [], classifier, SuggestionLimits.Default, max, SuggestionOptOuts.None);
+
+        Assert.Equal([(b, 0, 1200), (a, 1200, 2400), (b, 2400, 3600 - interval + (int)max.TotalSeconds)],
+            day.Stretches.Select(s => (s.ProjectId, Seconds(s.Start), Seconds(s.End))));
+    }
 }

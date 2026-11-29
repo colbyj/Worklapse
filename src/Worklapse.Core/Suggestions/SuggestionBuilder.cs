@@ -60,8 +60,18 @@ public sealed record SuggestionLimits(TimeSpan Glance, TimeSpan Split)
 /// </summary>
 public static class SuggestionBuilder
 {
-    /// <summary>What changing project costs on the path, in log probability; tuned on the developer's labelled days.</summary>
+    /// <summary>
+    /// What changing project costs on the path, in log probability; tuned on the developer's labelled days (at 10 s
+    /// captures). Each guessed piece's log probabilities count by its length, in units of <see cref="SecondsPerPiece"/>,
+    /// so the same stretch of time weighs the same against it at any capture interval.
+    /// </summary>
     public const double SwitchCost = 6;
+
+    /// <summary>
+    /// A guessed piece this long counts its log probabilities once against <see cref="SwitchCost"/>; a longer or shorter
+    /// one by its length. The interval the cost was tuned at, so 10 s captures decide as before.
+    /// </summary>
+    private const double SecondsPerPiece = 10;
 
     /// <summary>A stretch that would add less than this isn't worth showing.</summary>
     public static readonly TimeSpan MinimumAdds = TimeSpan.FromMinutes(1);
@@ -299,7 +309,7 @@ public static class SuggestionBuilder
                 }
             }
 
-            var path = BlockPath.Find(emissions, SwitchCost);
+            var path = BlockPath.Find(ByLength(emissions, pieces), SwitchCost);
             var result = new long?[pieces.Count];
             for (var p = 0; p < pieces.Count; p++)
             {
@@ -308,6 +318,30 @@ public static class SuggestionBuilder
                     pieces[p].Certainty = Math.Exp(emissions[p][path[p]]);
             }
             return new Day(pieces, result);
+        }
+
+        /// <summary>
+        /// The guessed pieces' log probabilities counted by their length (<see cref="SecondsPerPiece"/>), as training counts
+        /// each capture by its length. A piece cut short by the next capture counts less; one before a gap, idle time or
+        /// the day's end counts for as long as it's taken to last, up to the longest a capture lasts (1.5 intervals), as
+        /// in training and the totals. Ruled-out labels stay ruled out.
+        /// </summary>
+        private static double[][] ByLength(double[][] emissions, List<Piece> pieces)
+        {
+            var weighted = new double[emissions.Length][];
+            for (var p = 0; p < emissions.Length; p++)
+            {
+                var weight = pieces[p].Length.TotalSeconds / SecondsPerPiece;
+                if (pieces[p].State != PieceState.Guessed || weight == 1)
+                {
+                    weighted[p] = emissions[p];
+                    continue;
+                }
+                weighted[p] = new double[emissions[p].Length];
+                for (var l = 0; l < emissions[p].Length; l++)
+                    weighted[p][l] = double.IsNegativeInfinity(emissions[p][l]) ? double.NegativeInfinity : emissions[p][l] * weight;
+            }
+            return weighted;
         }
     }
 }
