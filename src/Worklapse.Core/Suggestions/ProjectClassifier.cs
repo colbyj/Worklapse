@@ -148,9 +148,16 @@ public sealed class ProjectClassifier
     }
 
     /// <summary>How likely each of <see cref="Labels"/> is for these words; they add up to 1.</summary>
-    public double[] Probabilities(IReadOnlyList<string> words)
+    public double[] Probabilities(IReadOnlyList<string> words) => Probabilities(words, out _);
+
+    /// <summary>
+    /// As <see cref="Probabilities(IReadOnlyList{string})"/>; and <paramref name="evidence"/>, how many words they rest on:
+    /// those seen in training, each counted by its weight (<see cref="ScreenWordWeight"/>), for how sure a guess is
+    /// (<see cref="Calibration"/>).
+    /// </summary>
+    internal double[] Probabilities(IReadOnlyList<string> words, out double evidence)
     {
-        var scores = LogScores(words);
+        var scores = LogScores(words, out evidence);
         if (scores.Length == 0)
             return scores;
         var max = scores.Max();
@@ -190,8 +197,9 @@ public sealed class ProjectClassifier
         return pull.Where(p => p.Value > 0).OrderByDescending(p => p.Value).Take(count).Select(p => p.Key).ToList();
     }
 
-    private double[] LogScores(IReadOnlyList<string> words)
+    private double[] LogScores(IReadOnlyList<string> words, out double evidence)
     {
+        evidence = 0;
         var scores = (double[])_logPriors.Clone();
         foreach (var word in words)
         {
@@ -201,6 +209,7 @@ public sealed class ProjectClassifier
             if (!_ids.TryGetValue(word, out var id))
                 continue;
             var weight = Weight(word);
+            evidence += weight;
             for (var i = 0; i < scores.Length; i++)
                 scores[i] += weight * LogLikelihood(i, id);
         }

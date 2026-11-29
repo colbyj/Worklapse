@@ -402,4 +402,67 @@ public class SuggestionTests
         Assert.Equal([(b, 0, 1200), (a, 1200, 2400), (b, 2400, 3600 - interval + (int)max.TotalSeconds)],
             day.Stretches.Select(s => (s.ProjectId, Seconds(s.Start), Seconds(s.End))));
     }
+
+    [Fact]
+    public void ManyWeakWordsOffOneScreenMakeAStretchModestlySure()
+    {
+        // The review's probe D: 150 words, each on 55% of A's screens and 45% of B's. Naive Bayes counts each as a clue of
+        // its own, so all 150 made it 99.99% sure; they're nearer one weak clue seen 150 times.
+        const long a = 1, b = 2;
+        var words = Enumerable.Range(0, 150).Select(i => $"word{i}").ToList();
+        var classifier = ProjectClassifier.Train(words.SelectMany(word => new TrainingExample[]
+        {
+            new(new CaptureText(null, null, null, [word]), a, 55),
+            new(new CaptureText(null, null, null, ["filler"]), a, 45),
+            new(new CaptureText(null, null, null, [word]), b, 45),
+            new(new CaptureText(null, null, null, ["filler"]), b, 55),
+        }));
+        var labelA = classifier.Labels.ToList().IndexOf(a);
+        double Raw(int n) => classifier.Probabilities(CaptureWords.Of(null, null, null, words[..n]))[labelA];
+        double Shown(int n)
+        {
+            var probabilities = classifier.Probabilities(CaptureWords.Of(null, null, null, words[..n]), out var evidence);
+            var piece = new SuggestionBuilder.GuessedPiece(10, probabilities.Select(p => Math.Log(p)).ToArray(), evidence, labelA);
+            return SuggestionBuilder.Certainty(piece, Calibration.Fitted);
+        }
+
+        Assert.Equal(0.5147, Raw(1), precision: 4);
+        Assert.True(Raw(150) > 0.9998);
+        Assert.InRange(Shown(1), 0.5, 0.52);
+        Assert.InRange(Shown(20), 0.53, 0.6);
+        Assert.InRange(Shown(150), 0.6, 0.75);
+        Assert.True(Shown(1) < Shown(5) && Shown(5) < Shown(20) && Shown(20) < Shown(150));
+
+        // Ten minutes of such a screen, as a stretch: modestly sure, and shown unsure.
+        var captures = Run(0, 600, "term", "").ToList();
+        var stretch = Assert.Single(SuggestionBuilder.ForDay(captures, [], classifier, SuggestionLimits.Default, Max, SuggestionOptOuts.None,
+            _ => words).Stretches);
+        Assert.Equal(a, stretch.ProjectId);
+        Assert.Equal(Shown(150), stretch.Confidence, precision: 9);
+        Assert.True(stretch.IsUnsure);
+    }
+
+    [Fact]
+    public void AStretchsCertaintyIsCalibratedAfterThePathChose()
+    {
+        // The path chooses from the classifier's probabilities as they are; the certainty shown is worked out after it,
+        // lower than the classifier's own.
+        var classifier = Classifier();
+        List<CaptureRecord> captures =
+        [
+            .. Run(0, 900, "WindowsTerminal.exe", "Group label presets by printer type"),
+            .. Run(900, 1500, "WindowsTerminal.exe", "Improve bride-of-frankensystem performance"),
+        ];
+        var candidates = SuggestionBuilder.Candidates(captures, [], classifier, SuggestionLimits.Default, Max, SuggestionOptOuts.None);
+
+        Assert.Equal([(Presayo, 0, 900), (Frankensystem, 900, 1505)],
+            candidates.Select(c => (c.Suggestion.ProjectId, Seconds(c.Suggestion.Start), Seconds(c.Suggestion.End))));
+        foreach (var candidate in candidates)
+        {
+            var asItWas = SuggestionBuilder.Confidence(candidate.Guessed, Calibration.None);
+            Assert.True(asItWas > 0.99);
+            Assert.True(candidate.Suggestion.Confidence < asItWas);
+            Assert.Equal(SuggestionBuilder.Confidence(candidate.Guessed, Calibration.Fitted), candidate.Suggestion.Confidence, precision: 12);
+        }
+    }
 }

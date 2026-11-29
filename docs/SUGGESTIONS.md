@@ -141,7 +141,7 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
   again: see PROJECT.md, *How the suggestion classifier is kept* (2026-11-29).
 - `BlockBuilder`: per-capture probabilities → blocks, by a Viterbi pass that charges for switching projects (cost 6 in log
   units in the POC; to tune), then the glance and split limits, then breaks and switches as parts. A block whose best
-  probability is low is still offered, marked unsure.
+  probability is low is still offered, marked unsure. Its certainty is calibrated since 2026-11-29: see *Certainty*.
   Since 2026-11-29 (the review's finding 5) each capture's log probabilities count by its length, in 10-second units,
   against the cost of 6 (`SuggestionBuilder.SwitchCost`, tuned at 10 s captures), as training counts each capture by
   its length: charged per capture, the same 20 minutes leaning toward another project were their own stretch at 10 s
@@ -153,7 +153,97 @@ Settings (settings.json): `SuggestProjects`, `ReadScreenText`, `GlanceMinutes` (
 - `SuggestionStore`: reads and writes the two tables; `Accept` (writes `project_spans` for the block, counting the breaks and
   switches as decided, in one transaction), `Reject`, `SetPart`; recomputes a day's open suggestions, keeping decided ones.
 - `SuggestionEvaluation` (test project): the leave-one-day-out score, runnable on a copy of real data, so a change to the
-  classifier is measured, not guessed.
+  classifier is measured, not guessed. It also fits the certainty's calibration and prints it (see *Certainty*).
+
+### Certainty
+
+Since 2026-11-29 (the review's finding 3) a stretch's certainty is calibrated: of the stretches shown as about X% sure,
+about X% were right, on days the fit didn't see. Naive Bayes counts every word as a clue of its own, but the words of one
+screen are nearer one clue seen many times. The classifier called 99.9% sure stretches that were right 86% of the time,
+and the review's probe D (150 words, each on 55% of A's screens and 45% of B's) 99.99%.
+
+- **How.** The path still chooses from the classifier's probabilities as they are, so stretches and scores don't move
+  (guess 91.8%, filled 89.4%, every day the same). Dividing them before the path would be the same as multiplying the
+  switch cost, and would move the stretches. Only certainty is worked out again (`SuggestionBuilder.Certainty`): each
+  guessed capture's log probabilities divided by **T·√n**, then made to add up to 1 again. n is the words it rests on:
+  those seen in training, a screen word counting 0.3 (at least 1). T = **1.80** (`Calibration.FittedTemperature`). A
+  stretch's certainty is still the average over its guessed time. Probe D is now a test: 1 word 51%, 20 words 57%,
+  150 words 68%.
+- **Fitted on** one person's data, the developer's (2026-11-29): the 51 labelled days with stretches to score. Each
+  day was guessed by a classifier trained on the others, twice: with the words read off the screen (893 stretches) and
+  with the window titles alone (992), as on Linux or for an app with Read screen off. Each stretch worth offering at
+  any certainty is scored by how much of what it adds is right, by time, where the truth is known. T is the value with
+  the least log loss over both kinds. For the figures below, each day is scored at the T fitted on the other days.
+  That is cross-fitting, with a small leak: those days' guesses came from classifiers that had seen the day's labels.
+  `SuggestionEvaluation` does all of this and prints the values to copy into the constants.
+- **Why this form.** One temperature for every capture fitted neither kind. On its own, each kind wanted its own: 12.6
+  with screen words, 4.0 with titles alone (4.3 trained without screen words); fitted on both, 6.17. At 12.6,
+  title-only stretches showed 24–45% and were right 60–85% of the time. Two temperatures did better, but not well
+  enough: one for the screen words' share of the log probabilities (23.0) and one for the rest (4.7). What fits both is
+  a temperature that grows with the words. Fitted with its exponent free, the exponent came out 0.51 (T 1.75). So it's
+  the square root: one constant, as with one temperature.
+
+Held out (each day at what was fitted on the others). ECE: how far shown is from right in each band below, by time.
+
+| | Screen words: ECE | log loss | Brier | Titles alone: ECE | log loss | Brier |
+|---|---|---|---|---|---|---|
+| As before (the classifier's own) | 14.5% | 1.280 | 0.092 | 18.1% | 1.046 | 0.151 |
+| One temperature | 8.6% | 0.560 | 0.074 | 20.8% | 0.629 | 0.161 |
+| Two temperatures (screen words, the rest) | 7.5% | 0.484 | 0.084 | 10.9% | 0.569 | 0.131 |
+| **T·√n** | **4.0%** | **0.440** | **0.071** | **8.9%** | **0.555** | **0.123** |
+
+Stretches by certainty, with screen words, before and after (after: held out). Min: what they add where the truth is
+known; right: how much of it is right.
+
+| Certainty | Before: stretches | min | right | After: stretches | min | shown | right |
+|---|---|---|---|---|---|---|---|
+| under 30% | 1 | 1 | 100% | 1 | 1 | 29% | 0% |
+| 30–40% | 1 | 2 | 100% | 6 | 8 | 35% | 60% |
+| 40–50% | 1 | 1 | 0% | 24 | 61 | 47% | 48% |
+| 50–60% | 5 | 7 | 58% | 51 | 135 | 56% | 66% |
+| 60–70% | 9 | 22 | 36% | 72 | 292 | 65% | 76% |
+| 70–80% | 16 | 57 | 68% | 176 | 904 | 76% | 75% |
+| 80–90% | 46 | 191 | 71% | 278 | 1958 | 86% | 88% |
+| 90–95% | 63 | 337 | 62% | 209 | 1315 | 92% | 86% |
+| 95–99% | 107 | 894 | 86% | 70 | 307 | 96% | 89% |
+| 99–100% | 644 | 3498 | 86% | 6 | 27 | 100% | 95% |
+
+With the window titles alone:
+
+| Certainty | Before: stretches | min | right | After: stretches | min | shown | right |
+|---|---|---|---|---|---|---|---|
+| under 30% | 3 | 4 | 100% | 16 | 44 | 27% | 53% |
+| 30–40% | 6 | 23 | 84% | 72 | 232 | 37% | 47% |
+| 40–50% | 10 | 16 | 72% | 132 | 381 | 46% | 48% |
+| 50–60% | 28 | 86 | 72% | 166 | 697 | 55% | 61% |
+| 60–70% | 48 | 147 | 45% | 129 | 857 | 65% | 85% |
+| 70–80% | 77 | 246 | 56% | 169 | 966 | 75% | 80% |
+| 80–90% | 183 | 779 | 55% | 195 | 1226 | 84% | 88% |
+| 90–95% | 128 | 856 | 83% | 88 | 414 | 92% | 78% |
+| 95–99% | 138 | 1156 | 85% | 23 | 103 | 97% | 63% |
+| 99–100% | 371 | 1613 | 80% | 2 | 4 | 99% | 100% |
+
+What's left is mostly in what the classifier can tell apart, not in the scale. Stretches over about 80% are right
+85–90% of the time, near what billing-block labels allow. The titles-alone stretches from 60 to 80% are right more
+often than shown.
+
+**Thresholds**, read off the held-out figures:
+
+- **Unsure below 75%** (`Suggestion.UnsureBelow`, was 95%): wrong more than one time in four. Accept Sure takes about
+  as much as before, as often right. Of the offered stretches with screen words, 666 are sure (4,157 min, 86% right)
+  and 192 unsure (770 min, 73%). At 95% before, it was 751 (4,391 min, 86%) and 139 (612 min, 65%). With titles alone,
+  402 sure (2,294 min, 84%) and 358 unsure (1,938 min, 75%), against 509 (2,769 min, 82%) and 463 (2,112 min, 66%).
+  95% calibrated would leave 76 stretches sure.
+- **Offer when 51%** (`MinimumCertainty`, default unchanged): it now means what it says, more likely right than wrong.
+  The stretches under it were right 44% of the time with screen words (35 stretches, 81 min) and 48% with titles
+  alone (232, 693 min). Before, 51% hid 3 stretches with screen words and 20 with titles alone.
+- **The saved setting** keeps its number, which now means calibrated certainty. Nothing is migrated, since the default
+  is the same number. A higher number set by hand offers far fewer than before: at 90%, 285 of the 893 stretches with
+  screen words.
+- **What shows differently.** Certainty reads lower: most stretches from 99–100% to 80–95%, none above 99% for long. On
+  screen-read days a few more are unsure (192 of 858 offered, against 139 of 890), and 32 fewer stretches are offered
+  (76 min). With titles alone (Linux), 212 fewer are offered (650 min, right about half the time), and fewer of those
+  offered are unsure (358 of 760, against 463 of 972).
 
 ### Reading the screen
 
@@ -340,7 +430,8 @@ outside ranges teach too, and each project starts from its name, links and rules
 - *Accept This Piece as ▸* (any piece, a break too) on the timeline's right-click; *Accept as ▸* when the suggestion is one
   piece.
 - A certainty limit, `MinimumCertainty` (51%, Settings → Suggestions → "Offer when"): a block less sure than that isn't
-  offered. A block that guesses no time (only breaks to decide around linked time) counts as sure. Evidence from the
+  offered. A block that guesses no time (only breaks to decide around linked time) counts as sure. (The figures here are
+  the classifier's own certainty; it's calibrated since 2026-11-29, with the same 51%: see *Certainty*.) Evidence from the
   evaluation's new table (offered blocks by certainty, all labelled days with words): under 51%, 3 blocks adding 5 minutes,
   almost all wrong; 60–70% right 100% (1 min), 70–80% 94%, 80–90% 74%, 90%+ 86%.
 - Once the developer picks a suggestion's project, its evidence words are hidden and it's no longer shown as unsure.
@@ -387,7 +478,7 @@ and its outline and reach read as if it took that time. The developer chose per-
   (2026-10-23, the developer: two clicks in the same place instead of scrubbing the timeline).
 - A stretch or break whose time all has a project now (set by hand since, to any project) leaves the list, the counts
   and the timeline's menu at once, without waiting for the day to be worked out again; one set in part shows what's left.
-- Unsure is now below 95% (was 70%). Naive Bayes is overconfident; offered stretches by certainty, all labelled days with
+- Unsure is now below 95% (was 70%; 75% since 2026-11-29, calibrated: see *Certainty*). Naive Bayes is overconfident; offered stretches by certainty, all labelled days with
   words: 99–100% 570 stretches 82% right, 95–99% 108 83%, 90–95% 67 64%, 80–90% 64 70%, 70–80% 19 67%. Below 95% about a
   fifth of the stretches, wrong a third of the time against under a fifth above it. Scores unchanged (guess 87%, filled 85%).
 - On a copy of 22 October: 38 stretches, 19 breaks; the Presayo stretch is 12:42–12:54 and the YouTube break after it sits

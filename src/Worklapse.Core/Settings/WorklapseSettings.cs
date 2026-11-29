@@ -143,7 +143,10 @@ public sealed record WorklapseSettings
     /// <summary>Time away longer than this isn't offered as a break.</summary>
     public int SplitMinutes { get; init; } = 30;
 
-    /// <summary>How sure the classifier must be of a stretch, in percent, for it to be offered.</summary>
+    /// <summary>
+    /// How sure a stretch must be, in percent, for it to be offered: how often a stretch that sure is right (calibrated
+    /// since 2026-11-29; the number saved before is kept, and the default didn't move: see docs/SUGGESTIONS.md, *Certainty*).
+    /// </summary>
     public int MinimumCertainty { get; init; } = 51;
 
     /// <summary>Threads reading the screens of past days (Read Past Days), each a core's worth of CPU.</summary>

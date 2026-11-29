@@ -8,17 +8,24 @@ namespace Worklapse.Core.Suggestions;
 /// It runs over the project's own time and glances away, so it may hold time that has the project already.
 /// </summary>
 /// <param name="Adds">Recorded time with no project that accepting gives the project.</param>
-/// <param name="Confidence">The classifier's average certainty over the time it guessed, 0 to 1.</param>
+/// <param name="Confidence">
+/// How likely it is to be right, 0 to 1: the certainty of the time it guessed (<see cref="SuggestionBuilder.Certainty"/>),
+/// averaged.
+/// </param>
 /// <param name="LeastSure">Where the capture the classifier was least sure of starts: where checking the stretch begins.</param>
 /// <param name="Evidence">The words that pointed to the project most (<see cref="CaptureWords"/>, prefixed).</param>
 public sealed record Suggestion(DateTimeOffset Start, DateTimeOffset End, long ProjectId, double Confidence, TimeSpan Adds,
     DateTimeOffset LeastSure, IReadOnlyList<string> Evidence)
 {
     /// <summary>
-    /// Below this, a suggestion is shown as unsure. The classifier is overconfident: on the labelled days (2026-10-23),
-    /// stretches it was 95% sure of or more were right about 82% of the time, those below about 66%.
+    /// Below this, a suggestion is shown as unsure, and Accept Sure leaves it: wrong more than one time in four, now that
+    /// certainty is calibrated (<see cref="Calibration"/>). On the developer's labelled days, each left out of the fit
+    /// (2026-11-29), the offered stretches at or above it were right 86% of the time with the screen words and 84% with
+    /// the titles alone, those below 73% and 75%. The 95% of before split the classifier's own certainty about as well
+    /// (86% and 65% with the screen words), but that certainty called 99.9% sure what was right 86% of the time.
+    /// docs/SUGGESTIONS.md, *Certainty*.
     /// </summary>
-    public const double UnsureBelow = 0.95;
+    public const double UnsureBelow = 0.75;
 
     public bool IsUnsure => Confidence < UnsureBelow;
 }
@@ -47,8 +54,47 @@ public sealed record SuggestionLimits(TimeSpan Glance, TimeSpan Split)
 {
     public static SuggestionLimits Default { get; } = new(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(30));
 
-    /// <summary>A stretch the classifier is less sure of than this (0 to 1) isn't offered.</summary>
+    /// <summary>A stretch less sure than this (0 to 1, <see cref="Suggestion.Confidence"/>) isn't offered.</summary>
     public double MinimumCertainty { get; init; }
+}
+
+/// <summary>
+/// How a guessed capture's certainty is worked out from the classifier's log probabilities
+/// (<see cref="SuggestionBuilder.Certainty"/>), so that of the stretches shown as about X% sure, about X% are right. Naive
+/// Bayes counts every word as a clue of its own, but the words of one screen are nearer one clue seen many times: 150
+/// words each a little likelier for one project made it 99.99% sure (the review's finding 3). So the log probabilities are
+/// divided by a temperature that grows as the square root of how many words they rest on (<see cref="TemperatureFor"/>).
+/// </summary>
+/// <param name="Temperature">The temperature of a capture resting on one word or none.</param>
+/// <param name="Exponent">How the temperature grows with the words: as their count to this power.</param>
+internal readonly record struct Calibration(double Temperature, double Exponent)
+{
+    /// <summary>
+    /// Fitted 2026-11-29 on one person's data, the developer's: the stretches of their labelled days (51 with stretches
+    /// to score, 2026-05-13 to 10-29, screens read), each day guessed by a classifier trained on the others, once with the
+    /// words read off the screen and once with the window titles alone; the temperature whose certainty has the least log
+    /// loss against the share of each stretch that's right. <c>SuggestionEvaluation</c> fits it again and prints it. See
+    /// docs/SUGGESTIONS.md, *Certainty*.
+    /// </summary>
+    public const double FittedTemperature = 1.80;
+
+    /// <summary>
+    /// The square root. Fitted freely with the temperature on the same days, it came out 0.51; one temperature for every
+    /// capture (0) fitted the screen words or the titles, never both (docs/SUGGESTIONS.md, *Certainty*).
+    /// </summary>
+    public const double FittedExponent = 0.5;
+
+    /// <summary>What certainty is shown as, and what "unsure" and "Offer when" compare with.</summary>
+    public static Calibration Fitted => new(FittedTemperature, FittedExponent);
+
+    /// <summary>The classifier's probabilities as they are (how certainty was shown before 2026-11-29).</summary>
+    public static Calibration None => new(1, 0);
+
+    /// <summary>
+    /// What the log probabilities of a capture divide by, from <paramref name="evidence"/>, the words they rest on (those
+    /// seen in training, a screen word counting 0.3 of a title word).
+    /// </summary>
+    public double TemperatureFor(double evidence) => Temperature * Math.Pow(Math.Max(evidence, 1), Exponent);
 }
 
 /// <summary>
@@ -94,6 +140,36 @@ public static class SuggestionBuilder
             projectTime[i] = pieces[i].State == PieceState.Assigned && day.Labels[i] is not null;
 
         var stretches = new List<Suggestion>();
+        foreach (var candidate in Candidates(day, classifier, limits.Glance, optOuts, notRunning))
+        {
+            if (candidate.Suggestion.Confidence < limits.MinimumCertainty)
+                continue;
+            stretches.Add(candidate.Suggestion);
+            for (var k = candidate.First; k <= candidate.Last; k++)
+                projectTime[k] |= day.Labels[k] == candidate.Suggestion.ProjectId;
+        }
+        return new DaySuggestions(stretches, Breaks(day, projectTime, limits));
+    }
+
+    /// <summary>
+    /// The stretches <see cref="ForDay"/> offers at any certainty, with what each one's certainty rests on: for measuring
+    /// and fitting the certainty (<see cref="Calibration"/>) on labelled days.
+    /// </summary>
+    internal static List<Candidate> Candidates(IReadOnlyList<CaptureRecord> captures, IReadOnlyList<ProjectSpan> spans,
+        ProjectClassifier classifier, SuggestionLimits limits, TimeSpan maxCaptureLength, SuggestionOptOuts optOuts,
+        Func<long, IReadOnlyCollection<string>?>? screenWords = null)
+    {
+        var notRunning = new HashSet<long>();
+        var day = Day.Read(captures, spans, classifier, maxCaptureLength, optOuts, screenWords, useAssignments: true, notRunning);
+        return Candidates(day, classifier, limits.Glance, optOuts, notRunning);
+    }
+
+    /// <summary>Every stretch worth offering but for its certainty: one that adds at least <see cref="MinimumAdds"/>.</summary>
+    private static List<Candidate> Candidates(Day day, ProjectClassifier classifier, TimeSpan glance, SuggestionOptOuts optOuts,
+        IReadOnlySet<long> notRunning)
+    {
+        var pieces = day.Pieces;
+        var candidates = new List<Candidate>();
         var first = 0;
         while (first < pieces.Count)
         {
@@ -102,18 +178,14 @@ public static class SuggestionBuilder
                 first++;
                 continue;
             }
-            var last = StretchEnd(day, first, project, limits.Glance);
+            var last = StretchEnd(day, first, project, glance);
             if (!optOuts.UnsuggestedProjects.Contains(project) && !notRunning.Contains(project)
-                && Stretch(day, first, last, project, classifier) is { } suggestion
-                && suggestion.Adds >= MinimumAdds && suggestion.Confidence >= limits.MinimumCertainty)
-            {
-                stretches.Add(suggestion);
-                for (var k = first; k <= last; k++)
-                    projectTime[k] |= day.Labels[k] == project;
-            }
+                && Stretch(day, first, last, project, classifier) is { } candidate
+                && candidate.Suggestion.Adds >= MinimumAdds)
+                candidates.Add(candidate);
             first = last + 1;
         }
-        return new DaySuggestions(stretches, Breaks(day, projectTime, limits));
+        return candidates;
     }
 
     /// <summary>
@@ -163,12 +235,12 @@ public static class SuggestionBuilder
     /// The stretch from piece <paramref name="first"/> to <paramref name="last"/> (both guessed) as a suggestion; null when
     /// none of its windows learn.
     /// </summary>
-    private static Suggestion? Stretch(Day day, int first, int last, long project, ProjectClassifier classifier)
+    private static Candidate? Stretch(Day day, int first, int last, long project, ProjectClassifier classifier)
     {
         var pieces = day.Pieces;
         var adds = TimeSpan.Zero;
-        var (guessedSeconds, certainty) = (0.0, 0.0);
         Piece? leastSure = null;
+        var guessed = new List<GuessedPiece>();
         var evidence = new List<IReadOnlyList<string>>();
         for (var k = first; k <= last; k++)
         {
@@ -179,17 +251,50 @@ public static class SuggestionBuilder
             adds += piece.Length;
             if (piece.State != PieceState.Guessed || !piece.Learns || day.Labels[k] != project)
                 continue; // a window that doesn't learn says nothing about the project
-            guessedSeconds += piece.Length.TotalSeconds;
-            certainty += piece.Length.TotalSeconds * piece.Certainty;
+            guessed.Add(piece.Guess!);
             if (leastSure is null || piece.Certainty < leastSure.Certainty)
                 leastSure = piece;
             evidence.Add(piece.Words);
         }
         // Only windows that don't learn: nothing says it's this project's time but its neighbours, and it has none.
-        if (guessedSeconds == 0)
+        if (guessed.Count == 0)
             return null;
-        return new Suggestion(pieces[first].From, pieces[last].To, project, certainty / guessedSeconds, adds, leastSure!.From,
-            classifier.Evidence(evidence, project, EvidenceWords));
+        var suggestion = new Suggestion(pieces[first].From, pieces[last].To, project, Confidence(guessed, Calibration.Fitted), adds,
+            leastSure!.From, classifier.Evidence(evidence, project, EvidenceWords));
+        return new Candidate(suggestion, first, last, guessed);
+    }
+
+    /// <summary>
+    /// A stretch's certainty: each guessed piece's certainty of the stretch's project (<see cref="Certainty"/>), averaged
+    /// over their length.
+    /// </summary>
+    internal static double Confidence(IReadOnlyList<GuessedPiece> guessed, Calibration calibration)
+    {
+        var (seconds, sum) = (0.0, 0.0);
+        foreach (var piece in guessed)
+        {
+            seconds += piece.Seconds;
+            sum += piece.Seconds * Certainty(piece, calibration);
+        }
+        return sum / seconds;
+    }
+
+    /// <summary>
+    /// How sure a guessed piece is of its project: the classifier's log probabilities divided by the piece's temperature
+    /// (<see cref="Calibration"/>), made to add up to 1 again. Ruled-out labels stay out. The path chooses from the
+    /// probabilities as they are: dividing them by one temperature before it would be the same as multiplying
+    /// <see cref="SwitchCost"/> by it, which would change the stretches.
+    /// </summary>
+    internal static double Certainty(GuessedPiece piece, Calibration calibration)
+    {
+        var (logProbabilities, temperature) = (piece.LogProbabilities, calibration.TemperatureFor(piece.Evidence));
+        var max = double.NegativeInfinity;
+        foreach (var p in logProbabilities)
+            max = Math.Max(max, p);
+        var sum = 0.0;
+        foreach (var p in logProbabilities)
+            sum += Math.Exp((p - max) / temperature); // 0 for one ruled out
+        return Math.Exp((logProbabilities[piece.Label] - max) / temperature) / sum;
     }
 
     /// <summary>
@@ -216,6 +321,16 @@ public static class SuggestionBuilder
         return breaks;
     }
 
+    /// <summary>A stretch worth offering whatever its certainty, from piece <paramref name="First"/> to <paramref name="Last"/>.</summary>
+    /// <param name="Guessed">What its certainty is worked out from (<see cref="Confidence"/>).</param>
+    internal sealed record Candidate(Suggestion Suggestion, int First, int Last, IReadOnlyList<GuessedPiece> Guessed);
+
+    /// <summary>A guessed piece of a stretch, for its certainty: how long it is and how likely the classifier finds each label.</summary>
+    /// <param name="LogProbabilities">The classifier's, for each of the path's labels; negative infinity rules one out.</param>
+    /// <param name="Evidence">How many words it was guessed from (<see cref="ProjectClassifier.Probabilities(IReadOnlyList{string}, out double)"/>).</param>
+    /// <param name="Label">The project the path chose, by its index in <paramref name="LogProbabilities"/>.</param>
+    internal sealed record GuessedPiece(double Seconds, double[] LogProbabilities, double Evidence, int Label);
+
     private enum PieceState
     {
         /// <summary>A project (or none) set by hand, a link or a title rule: kept as it is.</summary>
@@ -234,7 +349,10 @@ public static class SuggestionBuilder
     {
         public TimeSpan Length => To - From;
 
-        /// <summary>For a guessed piece, the classifier's probability for the project the path chose.</summary>
+        /// <summary>For a guessed piece that learns, what its certainty is worked out from.</summary>
+        public GuessedPiece? Guess { get; set; }
+
+        /// <summary>For a guessed piece that learns, how sure it is of the project the path chose (<see cref="Certainty"/>).</summary>
         public double Certainty { get; set; }
     }
 
@@ -273,6 +391,7 @@ public static class SuggestionBuilder
 
             var none = labels.IndexOf(null);
             var emissions = new double[pieces.Count][];
+            var evidence = new double[pieces.Count];
             for (var p = 0; p < pieces.Count; p++)
             {
                 var emission = emissions[p] = new double[labels.Count];
@@ -294,7 +413,7 @@ public static class SuggestionBuilder
                                 emission[l] = 0;
                         break;
                     default:
-                        var probabilities = classifier.Probabilities(pieces[p].Words);
+                        var probabilities = classifier.Probabilities(pieces[p].Words, out evidence[p]);
                         // A project outside its dates isn't a guess: the others share its probability.
                         var allowed = 0.0;
                         for (var l = 0; l < probabilities.Length; l++)
@@ -315,7 +434,10 @@ public static class SuggestionBuilder
             {
                 result[p] = labels[path[p]];
                 if (pieces[p].State == PieceState.Guessed && pieces[p].Learns && path[p] < classifier.Labels.Count)
-                    pieces[p].Certainty = Math.Exp(emissions[p][path[p]]);
+                {
+                    pieces[p].Guess = new GuessedPiece(pieces[p].Length.TotalSeconds, emissions[p], evidence[p], path[p]);
+                    pieces[p].Certainty = Certainty(pieces[p].Guess!, Calibration.Fitted);
+                }
             }
             return new Day(pieces, result);
         }
