@@ -195,7 +195,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>What suggestions learn from: the time set by hand in the history.</summary>
     [ObservableProperty] private string _learnsFromText = "";
 
-    /// <summary>The screens of past days can be read here (Windows' OCR; none on Linux yet).</summary>
+    /// <summary>The screens of past days can be read here (Windows' OCR, or Tesseract on Linux).</summary>
     public bool CanReadScreens => _pastReading is not null;
 
     /// <summary>Starting needs reading on, applied as well as ticked; a run under way can always be shown.</summary>

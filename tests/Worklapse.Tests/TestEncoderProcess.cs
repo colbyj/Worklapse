@@ -5,8 +5,8 @@ using Worklapse.Video;
 namespace Worklapse.Tests;
 
 /// <summary>
-/// The test executable stands in for Worklapse.exe as the encoder process: started with one of these arguments, it runs
-/// the encoder (or a broken one) instead of the tests. Checked in a module initializer, which runs before xunit's Main.
+/// The test executable stands in for Worklapse.exe as the encoder process and the screen reading process: started with
+/// one of these arguments, it runs the encoder (or a broken one) or the reader instead of the tests. Checked in a module initializer, which runs before xunit's Main.
 /// </summary>
 internal static class TestEncoderProcess
 {
@@ -20,6 +20,9 @@ internal static class TestEncoderProcess
 
     public static EncoderCommand Working => new(Executable, [EncoderWorker.Argument]);
 
+    /// <summary>A screen reading process (Linux), as Worklapse starts one.</summary>
+    public static EncoderCommand ScreenReader => new(Executable, [ScreenReaderWorker.Argument]);
+
     public static EncoderCommand Crashing => new(Executable, [CrashArgument]);
 
     public static EncoderCommand Hanging(string pidFile) => new(Executable, [HangArgument, pidFile]);
@@ -31,6 +34,9 @@ internal static class TestEncoderProcess
         {
             case [_, EncoderWorker.Argument]:
                 Environment.Exit(EncoderWorker.Run());
+                break;
+            case [_, ScreenReaderWorker.Argument] when OperatingSystem.IsLinux():
+                Environment.Exit(ScreenReaderWorker.Run());
                 break;
             case [_, CrashArgument]:
                 TakeAJob();

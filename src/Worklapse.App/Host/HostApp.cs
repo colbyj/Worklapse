@@ -281,7 +281,10 @@ internal sealed class HostApp
             if (OperatingSystem.IsWindows())
                 return WindowsPlatform.Create();
             if (OperatingSystem.IsLinux())
-                return KdePlatform.Create(AppFiles.LinuxIconPath());
+            {
+                // Text is read with Tesseract, in processes of their own (Worklapse.Video), when the language data is there.
+                return KdePlatform.Create(AppFiles.LinuxIconPath()) with { TextReader = ScreenReaderProcesses.ForThisExecutable() };
+            }
             return PlatformServices.Unavailable("Worklapse can't record on this operating system yet.");
         }
         catch (Exception ex)
