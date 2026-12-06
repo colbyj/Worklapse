@@ -394,10 +394,10 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         return new ClassificationMenu(programs.Select(p => Choice(p, [capture], null)).ToList(), 0);
     }
 
-    /// <summary>Marks an app or site; it applies to all history, and the timeline and totals update.</summary>
+    /// <summary>Sets an app's or site's default; it applies to all history, and the timeline and totals update.</summary>
     public void SetOnTask(ProgramKey program, bool? onTask)
     {
-        Edit($"Mark {program.Name} as {ClassificationName(onTask)}", () => _history.SetOnTask(program, onTask));
+        Edit($"Mark {program.Name} on Every Day as {ClassificationName(onTask)}", () => _history.SetOnTask(program, onTask));
         Reload(Current >= 0 && Current < Captures.Count ? Captures[Current].Id : null);
     }
 
@@ -438,7 +438,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         var label = $"Mark {program.Name}";
         if (browserWithSites)
             label += " (pages without a classified site)";
-        label += " as";
+        label += " on Every Day as";
         if (time is { } t)
             label += $"  —  {Duration(t)}";
         return new ClassificationChoice(label, program, onTask);

@@ -16,7 +16,7 @@
     </DataTemplate>
 
     <!--
-      An app or site, with its two marks; both apply to every day. Pointing at a mark (or tabbing to it) shows on the
+      An app or site, with its two marks, which set its time on this day (the selection's, on its list) by hand. Pointing at a mark (or tabbing to it) shows on the
       timeline the time it decides. Right-click for what to do with all its time in the list's day or selection.
     -->
     <DataTemplate x:Key="AppTemplate" x:DataType="vm:DayAppRow">
@@ -30,13 +30,14 @@
           </Grid.ColumnDefinitions>
           <TextBlock Text="{Binding Name}" Margin="6,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
           <TextBlock Grid.Column="1" Text="{Binding ActiveText}" HorizontalAlignment="Right" Margin="6,0" />
-          <CheckBox Grid.Column="2" Classes="cell" IsChecked="{Binding OnTask}" IsThreeState="True" Tag="onTask"
+          <CheckBox Grid.Column="2" Classes="cell" IsChecked="{Binding OnTask}" Tag="onTask" ToolTip.Tip="{Binding OnTaskTip}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
                     AutomationProperties.Name="{Binding Name, StringFormat='On-task: {0}'}" />
           <ComboBox Grid.Column="3" Classes="cell" Margin="0,1,4,1" Tag="project"
                     ItemsSource="{Binding $parent[UserControl].((vm:DayReviewViewModel)DataContext).ProjectOptions}"
                     SelectedItem="{Binding Project}" ItemTemplate="{StaticResource ProjectOptionTemplate}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
+                    PlaceholderText="Mixed" ToolTip.Tip="{Binding ProjectTip}"
                     DropDownClosed="OnReachDropDownClosed" AutomationProperties.Name="{Binding Name, StringFormat='Project: {0}'}" />
         </Grid>
       </Border>
@@ -44,7 +45,7 @@
 
     <!--
       A recorded segment, on the day's list (click to select it, Shift or Ctrl+click to extend) and in a selection.
-      Project sets that stretch only; On-task is the app's or site's default on every day (checked on, clear off, a dash unclassified). Right-click for the row's menu.
+      Project and On-task set that stretch only. Right-click for the row's menu, which also sets the app's or site's defaults for every day.
     -->
     <DataTemplate x:Key="SegmentTemplate" x:DataType="vm:SegmentRow">
       <Border Classes="row segment" Classes.picked="{Binding IsPicked}" PointerPressed="OnSegmentPressed"
@@ -61,7 +62,7 @@
           <TextBlock Grid.Column="1" Text="{Binding Name}" FontStyle="{Binding NameStyle}" Classes.secondary="{Binding !HasProgram}"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
           <TextBlock Grid.Column="2" Text="{Binding LengthText}" HorizontalAlignment="Right" Margin="4,0" />
-          <CheckBox Grid.Column="3" Classes="cell" IsChecked="{Binding OnTask}" IsThreeState="True" IsVisible="{Binding HasProgram}" Tag="onTask"
+          <CheckBox Grid.Column="3" Classes="cell" IsChecked="{Binding OnTask}" IsVisible="{Binding HasProgram}" Tag="onTask" ToolTip.Tip="{Binding OnTaskTip}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
                     AutomationProperties.Name="{Binding Name, StringFormat='On-task: {0}'}" />
           <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" Margin="7,0,4,0" IsVisible="{Binding ShowsProjectName}">
@@ -72,6 +73,7 @@
                     ItemsSource="{Binding $parent[UserControl].((vm:DayReviewViewModel)DataContext).ProjectOptions}"
                     SelectedItem="{Binding Project}" PlaceholderText="Mixed" ItemTemplate="{StaticResource ProjectOptionTemplate}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
+                    ToolTip.Tip="{Binding ProjectTip}"
                     DropDownClosed="OnReachDropDownClosed" AutomationProperties.Name="{Binding Name, StringFormat='Project: {0}'}" />
         </Grid>
       </Border>
@@ -340,11 +342,11 @@
                                 SelectedItem="{Binding Project}" PlaceholderText="Mixed" ItemTemplate="{StaticResource ProjectOptionTemplate}"
                                 PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
                                 DropDownClosed="OnReachDropDownClosed" AutomationProperties.Name="Project of this segment"
-                                ToolTip.Tip="This segment only" />
+                                ToolTip.Tip="{Binding ProjectTip}" />
                       <TextBlock DockPanel.Dock="Right" Text="Project" VerticalAlignment="Center" Margin="0,0,8,0" />
-                      <CheckBox Content="On-task" IsChecked="{Binding OnTask}" IsThreeState="True" Tag="onTask" VerticalAlignment="Center"
+                      <CheckBox Content="On-task" IsChecked="{Binding OnTask}" Tag="onTask" VerticalAlignment="Center"
                                 PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
-                                ToolTip.Tip="{Binding Name, StringFormat='{}{0} on every day'}" />
+                                ToolTip.Tip="{Binding OnTaskTip}" />
                     </DockPanel>
                   </DataTemplate>
                 </ContentControl.ContentTemplate>
@@ -431,11 +433,11 @@
                   <TextBlock Text="Time" />
                   <TextBlock Grid.Column="1" Text="Application or site" />
                   <TextBlock Grid.Column="2" Text="Len." HorizontalAlignment="Right" ToolTip.Tip="Length" />
-                  <TextBlock Grid.Column="3" Text="On" ToolTip.Tip="On-task (the app's or site's default): checked on, clear off, a dash unclassified" />
+                  <TextBlock Grid.Column="3" Text="On" ToolTip.Tip="On-task, for that stretch only: checked on, clear off, a dash unclassified or mixed" />
                   <TextBlock Grid.Column="4" Text="Project" />
                 </Grid>
                 <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
-                  <TextBlock Text="Project: that stretch only · On-task: the app's default, every day (a dash: unclassified)" Classes="hint" />
+                  <TextBlock Text="Project and On-task: that stretch only · Right-click for the app's defaults, every day" Classes="hint" />
                 </Border>
                 <Panel>
                   <ScrollViewer IsVisible="{Binding ShowsDay}">
@@ -486,8 +488,8 @@
                   </Grid.ColumnDefinitions>
                   <TextBlock Text="Application or site" />
                   <TextBlock Grid.Column="1" Text="Active" HorizontalAlignment="Right" />
-                  <TextBlock Grid.Column="2" Text="On-task" />
-                  <TextBlock Grid.Column="3" Text="Project" />
+                  <TextBlock Grid.Column="2" Text="On-task" ToolTip.Tip="This day's time only (the selection's, on its list): checked on, clear off, a dash unclassified or mixed. Right-click a row for its default, every day." />
+                  <TextBlock Grid.Column="3" Text="Project" ToolTip.Tip="This day's time only (the selection's, on its list), set by hand. Right-click a row to link it to a project on every day." />
                 </Grid>
                 <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
                   <DockPanel>
@@ -496,7 +498,7 @@
                       <TextBlock Text="{Binding AppsTotalText}" Classes="strong" IsVisible="{Binding ShowsDay}" />
                       <TextBlock Text="{Binding SelectionAppsTotalText}" Classes="strong" IsVisible="{Binding ShowsSelection}" />
                     </Panel>
-                    <TextBlock Text="Changes apply to the app on every day" Classes="hint" HorizontalAlignment="Right" />
+                    <TextBlock Text="This day only · Right-click for the app's defaults, every day" Classes="hint" HorizontalAlignment="Right" />
                   </DockPanel>
                 </Border>
                 <Panel>

@@ -146,7 +146,10 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
         items.AddRange(TimeItems([target], () => viewModel.MarkForDeletion(target)));
         items.Add(new Separator());
         if (row.Program is { } program)
-            items.Add(ClassifyItem($"Mark {program.Name} as", program, row.OnTask));
+        {
+            items.Add(ClassifyItem($"Mark {program.Name} on Every Day as", program, viewModel.DefaultOf(program)));
+            items.Add(LinkItem(program));
+        }
         items.Add(Entry("Go To", () => viewModel.GoTo(row.From)));
         Open(control, items, [target]);
     }
@@ -164,7 +167,8 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
             return;
         var items = TimeItems(time, () => viewModel.MarkForDeletion(time));
         items.Add(new Separator());
-        items.Add(ClassifyItem($"Mark {program.Name} as", program, row.OnTask));
+        items.Add(ClassifyItem($"Mark {program.Name} on Every Day as", program, viewModel.DefaultOf(program)));
+        items.Add(LinkItem(program));
         items.Add(Entry("Go To", () => viewModel.GoTo(time[0].Start)));
         Open(control, items, time);
     }
@@ -273,7 +277,7 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
         },
     };
 
-    /// <summary>"Mark X as ▸ On-task / Off-task / Unclassified": an app's or site's classification, every day; its current one is off.</summary>
+    /// <summary>"Mark X on Every Day as ▸ On-task / Off-task / Unclassified": an app's or site's default, all history; its current one is off.</summary>
     private MenuItem ClassifyItem(string header, ProgramKey program, bool? current) => new()
     {
         Header = header,
@@ -281,6 +285,21 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
             .Select(c => (Control)Entry(DayReviewViewModel.ClassificationName(c), () => viewModel.SetOnTask(program, c), c != current))
             .ToList(),
     };
+
+    /// <summary>
+    /// "Link X on Every Day to ▸ projects / None": an app's or site's project link, all history. It decides only for time
+    /// not set to a project by hand or by a window title rule; its current link is left out.
+    /// </summary>
+    private MenuItem LinkItem(ProgramKey program)
+    {
+        var current = viewModel.LinkOf(program);
+        var items = ProjectItems(id => viewModel.LinkProgram(program, id), except: current);
+        items.Add(new Separator());
+        items.Add(Entry("None", () => viewModel.LinkProgram(program, null), current is not null));
+        var item = new MenuItem { Header = $"Link {program.Name} on Every Day to", ItemsSource = items };
+        ToolTip.SetTip(item, $"Every day, {program.Name}'s time that isn't already set to a project (by hand or by a window title rule)");
+        return item;
+    }
 
     /// <summary>Opens a row's menu, showing on the timeline what it acts on until it closes.</summary>
     private void Open(Control row, List<Control> items, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> actsOn)

@@ -96,7 +96,7 @@ public sealed partial class DayReviewViewModel
         _frameRun = (first, last);
         var capture = Captures[first];
         var (from, to) = _timeline.Span(first, last);
-        FrameSegment = Segment(from, to, capture);
+        FrameSegment = Segment(from, to, capture, frameLine: true);
         FrameName = FrameSegment.Name;
         FrameIn = capture.IsActive && !capture.PendingDelete && capture.Site is not null && capture.AppName is { } app ? $"in {app}" : "";
         FrameRangeText = RangeText(from, to);
@@ -275,11 +275,7 @@ public sealed partial class DayReviewViewModel
     /// What an Applications row's menu acts on: all of the app's (or site's) time on the day; on the selection's list,
     /// the part of it inside the selection.
     /// </summary>
-    public List<(DateTimeOffset Start, DateTimeOffset End)> AppTime(DayAppRow row)
-    {
-        var time = row.Program is { } program ? MarkReach.TimeOf(Captures, program, _maxCaptureLength) : [];
-        return SelectionApps.Contains(row) && _selection.Range is { } range ? Clip(time, range) : time;
-    }
+    public IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> AppTime(DayAppRow row) => row.Time;
 
     /// <summary>Moves the playhead to the first capture kept at or after a moment.</summary>
     public void GoTo(DateTimeOffset time)
@@ -330,8 +326,7 @@ public sealed partial class DayReviewViewModel
 
     private IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? ReachOf(object row, string? part) => (row, part) switch
     {
-        (ProgramMarksRow { Program: { } program }, "onTask") => MarkReach.OnTask(Captures, program, _maxCaptureLength),
-        (DayAppRow { Program: { } program }, "project") => MarkReach.Link(Captures, _handSpans, program, _maxCaptureLength),
+        (ProgramMarksRow { Program: not null } marks, "onTask" or "project") => marks.Time,
         (SegmentRow segment, _) => [(segment.From, segment.To)],
         (TimeLogRow log, _) => BlocksOf(log.ProjectId, null),
         (SuggestionGroupRow group, _) => group.Stretches.Select(s => (s.Start, s.End)).ToList(),

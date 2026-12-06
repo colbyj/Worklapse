@@ -19,25 +19,28 @@ public sealed record ProjectOption(long? Id, string Name, IBrush Brush, string C
 }
 
 /// <summary>
-/// An app or site with its two marks, On-task and Project, which Day review saves as soon as they change.
-/// On-task applies to the app or site on every day; what Project applies to is the row's (the app's link, or a
-/// stretch of time).
+/// An app or site with its two marks, On-task and Project, which Day review saves as soon as they change. Both mark the
+/// row's own time on this day by hand (<see cref="Time"/>), as Mark Time as and Set Project do; the app's or site's
+/// defaults on every day (its classification and its project link) are set from the row's menu.
 /// </summary>
 public abstract partial class ProgramMarksRow : ObservableObject
 {
-    private readonly Action<ProgramKey, bool?>? _setOnTask;
-    private readonly Action<ProgramKey, ProjectOption>? _setProject;
+    private readonly Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, bool>? _markTime;
+    private readonly Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption>? _setProject;
     private bool? _onTask;
     private ProjectOption? _project;
 
-    /// <param name="project">Null when it can't be one choice (a stretch of time partly under one project).</param>
-    protected ProgramMarksRow(ProgramKey? program, bool? onTask, ProjectOption? project,
-        Action<ProgramKey, bool?>? setOnTask, Action<ProgramKey, ProjectOption>? setProject)
+    /// <param name="onTask">How the row's time counts now: on-task, off-task, or null when it's unclassified or mixed.</param>
+    /// <param name="project">The project over all of the row's time; null when it can't be one choice (partly under one project).</param>
+    protected ProgramMarksRow(ProgramKey? program, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> time, bool? onTask,
+        ProjectOption? project, Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, bool>? markTime,
+        Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption>? setProject)
     {
         Program = program;
+        Time = time;
         _onTask = onTask;
         _project = project;
-        _setOnTask = setOnTask;
+        _markTime = markTime;
         _setProject = setProject;
     }
 
@@ -46,16 +49,49 @@ public abstract partial class ProgramMarksRow : ObservableObject
 
     public bool HasProgram => Program is not null;
 
-    /// <summary>The app's or site's classification: on-task (true), off-task (false) or unclassified (null).</summary>
+    /// <summary>The time both marks set: the row's own, on this day only.</summary>
+    public IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> Time { get; }
+
+    /// <summary>
+    /// The row's time on-task (true), off-task (false), or unclassified or mixed (null, shown as a dash). Checking or
+    /// clearing it marks that time by hand; a click on a dash checks it (a check box left to itself would clear it).
+    /// </summary>
     public bool? OnTask
     {
         get => _onTask;
         set
         {
-            if (SetProperty(ref _onTask, value) && Program is { } program)
-                _setOnTask?.Invoke(program, value);
+            if (value is not { } chosen || Program is null)
+                return;
+            if (_onTask is null)
+                chosen = true;
+            _onTask = chosen;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(OnTaskTip));
+            _markTime?.Invoke(Time, chosen);
         }
     }
+
+    /// <summary>The check box's tooltip: what it marks, and how that time counts now.</summary>
+    public string OnTaskTip => Program is not { } program ? ""
+        : $"{OnTaskState}. Checked: on-task, clear: off-task, for this {(this is SegmentRow ? "stretch" : $"day's {program.Name}")} only. "
+          + (this is SegmentRow { IsFrameLine: true }
+              ? $"To set {program.Name}'s default for every day, right-click its row on the Applications tab."
+              : $"Right-click to set {program.Name}'s default for every day.");
+
+    /// <summary>The project box's tooltip.</summary>
+    public string ProjectTip => Program is not { } program ? ""
+        : $"The project of this {(this is SegmentRow ? "stretch" : $"day's {program.Name}")} only, set by hand. "
+          + (this is SegmentRow { IsFrameLine: true }
+              ? $"To link {program.Name} to a project on every day, right-click its row on the Applications tab."
+              : $"Right-click to link {program.Name} to a project on every day.");
+
+    private string OnTaskState => _onTask switch
+    {
+        true => "On-task",
+        false => "Off-task",
+        null => "Unclassified or mixed",
+    };
 
     public ProjectOption? Project
     {
@@ -67,16 +103,17 @@ public abstract partial class ProgramMarksRow : ObservableObject
                 return;
             _project = value;
             OnPropertyChanged();
-            if (Program is { } program)
-                _setProject?.Invoke(program, value);
+            if (Program is not null)
+                _setProject?.Invoke(Time, value);
         }
     }
 }
 
-/// <summary>An app or site used on the day, on the Applications tab.</summary>
-public sealed class DayAppRow(ProgramKey program, TimeSpan active, bool? onTask, ProjectOption project,
-    Action<ProgramKey, bool?> setOnTask, Action<ProgramKey, ProjectOption> setProject)
-    : ProgramMarksRow(program, onTask, project, setOnTask, setProject)
+/// <summary>An app or site used on the day (or in the selection), on the Applications tab.</summary>
+public sealed class DayAppRow(ProgramKey program, TimeSpan active, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> time,
+    bool? onTask, ProjectOption? project, Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, bool> markTime,
+    Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption> setProject)
+    : ProgramMarksRow(program, time, onTask, project, markTime, setProject)
 {
     public string Name => Program!.Value.Name;
     public string ActiveText => DurationText.Of(active);
@@ -84,14 +121,17 @@ public sealed class DayAppRow(ProgramKey program, TimeSpan active, bool? onTask,
 
 /// <summary>
 /// A recorded segment: one app or site in a row, or idle, or not recorded (in a selection, on the Recorded Segments
-/// tab, or the one the playhead is in). Its Project is the project of that stretch of time only (set by hand);
-/// On-task is the app's or site's.
+/// tab, or the one the playhead is in). Its Project and On-task mark that stretch of time only (by hand).
 /// </summary>
 public sealed class SegmentRow(DateTimeOffset from, DateTimeOffset to, string range, string name, ProgramKey? program, bool? onTask,
-    ProjectOption? project, Action<ProgramKey, bool?> setOnTask, Action<ProgramKey, ProjectOption> setProject)
-    : ProgramMarksRow(program, onTask, project, setOnTask, setProject)
+    ProjectOption? project, Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, bool>? markTime,
+    Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption>? setProject)
+    : ProgramMarksRow(program, [(from, to)], onTask, project, markTime, setProject)
 {
     private bool _isPicked;
+
+    /// <summary>The current frame's line, which has no menu of its own (its tooltips send you to the Applications tab).</summary>
+    public bool IsFrameLine { get; init; }
 
     public DateTimeOffset From => from;
     public DateTimeOffset To => to;
@@ -385,8 +425,8 @@ public sealed partial class DayReviewViewModel
         rows.Clear();
         foreach (var (program, time) in SpanSummary.ByProgram(Captures, start, end, _maxCaptureLength))
         {
-            var (onTask, projectId) = MarksOf(program);
-            rows.Add(new DayAppRow(program, time, onTask, OptionOf(projectId), SetOnTaskSoon, SetProjectSoon));
+            var ranges = Clip(MarkReach.TimeOf(Captures, program, _maxCaptureLength), (start, end));
+            rows.Add(new DayAppRow(program, time, ranges, TaskOf(ranges), ProjectOf(ranges), MarkTimeSoon, SetProjectSoon));
         }
     }
 
@@ -565,68 +605,107 @@ public sealed partial class DayReviewViewModel
     }
 
     /// <summary>A segment from..to of what a capture shows, or of time not recorded (no capture).</summary>
-    private SegmentRow Segment(DateTimeOffset from, DateTimeOffset to, CaptureRecord? capture)
+    /// <param name="frameLine">For the current frame's line rather than a list.</param>
+    private SegmentRow Segment(DateTimeOffset from, DateTimeOffset to, CaptureRecord? capture, bool frameLine = false)
     {
         if (capture is not { } c)
-            return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, null, ProjectOfSpan(from, to), SetOnTaskSoon, (_, _) => { });
+            return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, null, ProjectOf([(from, to)]), null, null) { IsFrameLine = frameLine };
         ProgramKey? program = !c.IsActive || c.PendingDelete ? null
             : c.Site is { } site ? new ProgramKey(ProgramKind.Site, site)
             : c.AppName is { } app ? new ProgramKey(ProgramKind.App, app) : null;
         var name = c.PendingDelete ? "Marked for deletion" : !c.IsActive ? "Idle" : program?.Name ?? "Unknown";
-        var onTask = program is { } p ? MarksOf(p).OnTask : null;
-        return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOfSpan(from, to),
-            SetOnTaskSoon, (_, project) => SetSpanProjectSoon(from, to, project));
+        var onTask = program is null ? null : TaskOf([(from, to)]);
+        return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOf([(from, to)]), MarkTimeSoon, SetProjectSoon) { IsFrameLine = frameLine };
     }
 
-    /// <summary>A program's marks as the day's captures carry them (On-task, and its own project link).</summary>
-    private (bool? OnTask, long? ProjectId) MarksOf(ProgramKey program)
+    /// <summary>An app's or site's default classification (every day), as the day's captures carry it; null: unclassified.</summary>
+    public bool? DefaultOf(ProgramKey program)
     {
         foreach (var c in Captures)
         {
             if (program.Kind == ProgramKind.Site && c.Site == program.Name)
-                return (c.SiteOnTask, c.SiteProjectId);
+                return c.SiteOnTask;
             if (program.Kind == ProgramKind.App && string.Equals(c.AppName, program.Name, StringComparison.OrdinalIgnoreCase))
-                return (c.AppOnTask, c.AppProjectId);
+                return c.AppOnTask;
         }
-        return (null, null);
+        return null;
+    }
+
+    /// <summary>A program's own project link (every day), as the day's captures carry it.</summary>
+    public long? LinkOf(ProgramKey program)
+    {
+        foreach (var c in Captures)
+        {
+            if (program.Kind == ProgramKind.Site && c.Site == program.Name)
+                return c.SiteProjectId;
+            if (program.Kind == ProgramKind.App && string.Equals(c.AppName, program.Name, StringComparison.OrdinalIgnoreCase))
+                return c.AppProjectId;
+        }
+        return null;
     }
 
     /// <summary>
-    /// The project from..to is marked with: the one project over all of it, None over none of it, null (mixed) when
-    /// it's partly one project and partly another or none.
+    /// How the active captures starting in stretches of time count (<see cref="CaptureRecord.Task"/>): on-task or off-task
+    /// when all of them are, otherwise null (unclassified, mixed, or none).
     /// </summary>
-    private ProjectOption? ProjectOfSpan(DateTimeOffset from, DateTimeOffset to)
+    private bool? TaskOf(IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> ranges)
     {
-        var covered = TimeSpan.Zero;
+        bool? seen = null;
+        foreach (var c in Captures)
+        {
+            if (!c.IsActive || c.PendingDelete || !ranges.Any(r => c.Time >= r.Start && c.Time < r.End))
+                continue;
+            if (c.Task is not { } task || (seen is { } before && before != task))
+                return null;
+            seen = task;
+        }
+        return seen;
+    }
+
+    /// <summary>
+    /// The project stretches of time are marked with: the one project over all of them, None over none of them, null
+    /// (mixed) when they're partly one project and partly another or none.
+    /// </summary>
+    private ProjectOption? ProjectOf(IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> ranges)
+    {
+        var (covered, length) = (TimeSpan.Zero, TimeSpan.Zero);
         long? project = null;
         var several = false;
-        foreach (var block in _projectTime.Blocks)
+        foreach (var (from, to) in ranges)
         {
-            var overlap = (block.End < to ? block.End : to) - (block.Start > from ? block.Start : from);
-            if (overlap <= TimeSpan.Zero)
-                continue;
-            covered += overlap;
-            several |= project is { } seen && seen != block.ProjectId;
-            project = block.ProjectId;
+            length += to - from;
+            foreach (var block in _projectTime.Blocks)
+            {
+                var overlap = (block.End < to ? block.End : to) - (block.Start > from ? block.Start : from);
+                if (overlap <= TimeSpan.Zero)
+                    continue;
+                covered += overlap;
+                several |= project is { } seen && seen != block.ProjectId;
+                project = block.ProjectId;
+            }
         }
         if (covered == TimeSpan.Zero)
             return OptionOf(null);
-        return several || covered < to - from ? null : OptionOf(project);
+        return several || covered < length ? null : OptionOf(project);
     }
 
-    /// <summary>Sets a stretch of time to a project by hand, or to no project; only that stretch, not the app's link.</summary>
-    private void SetSpanProjectSoon(DateTimeOffset from, DateTimeOffset to, ProjectOption project) =>
-        Dispatcher.UIThread.Post(() => SetProject((from, to), project.Id));
+    /// <summary>Sets a row's time to a project by hand, or to no project (this day only), not the app's link.</summary>
+    private void SetProjectSoon(IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> ranges, ProjectOption project) =>
+        Dispatcher.UIThread.Post(() => SetProject(ranges, project.Id));
 
-    private void SetOnTaskSoon(ProgramKey program, bool? onTask) =>
-        Dispatcher.UIThread.Post(() => SetOnTask(program, onTask));
+    /// <summary>Marks a row's time on-task or off-task by hand (this day only), as Mark Time as does.</summary>
+    private void MarkTimeSoon(IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> ranges, bool onTask) =>
+        Dispatcher.UIThread.Post(() => SetTaskMark(ranges, onTask));
 
-    /// <summary>Links an app or site to a project (all history); the day is reloaded to show it.</summary>
-    private void SetProjectSoon(ProgramKey program, ProjectOption project) => Dispatcher.UIThread.Post(() =>
+    /// <summary>
+    /// Links an app or site to a project, or unlinks it (null): every day, its time not set to a project by hand or by a
+    /// window title rule. The day is reloaded to show it.
+    /// </summary>
+    public void LinkProgram(ProgramKey program, long? projectId)
     {
-        Edit(project.Id is { } id ? $"Link {program.Name} to {NameOf(id)}" : $"Unlink {program.Name}", () => _history.SetProject(program, project.Id));
+        Edit(projectId is { } id ? $"Link {program.Name} on Every Day to {NameOf(id)}" : $"Unlink {program.Name}", () => _history.SetProject(program, projectId));
         Reload(Current >= 0 && Current < Captures.Count ? Captures[Current].Id : null);
-    });
+    }
 
     private ProjectOption OptionOf(long? projectId) =>
         ProjectOptions.FirstOrDefault(o => o.Id == projectId) ?? ProjectOptions[0];
