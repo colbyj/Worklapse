@@ -32,7 +32,7 @@ public sealed class SuggestionGroupRow(string name, IBrush brush, IBrush tint, s
 }
 
 /// <summary>
-/// A suggested stretch on the Suggestions tab: its project (which can be changed before accepting), its time, how sure the
+/// A suggested stretch on the Suggestions tab: its project (choosing another accepts it as that one), its time, how sure the
 /// classifier is, and the words it rests on (shown under it while it's the one being checked, otherwise as its tip).
 /// </summary>
 public sealed class SuggestionRow : ObservableObject
@@ -527,7 +527,7 @@ public sealed partial class DayReviewViewModel
             ShowStoredSuggestions();
     }
 
-    /// <summary>Gives an open stretch another project, as the Suggestions tab's project list does.</summary>
+    /// <summary>Gives an open stretch another project without accepting it, from the timeline's menu.</summary>
     public void ChangeSuggestionProject(StoredSuggestion suggestion, long projectId) =>
         Edit($"Change Suggestion to {NameOf(projectId)}, {RangeText(suggestion.Start, suggestion.End)}", () =>
         {
@@ -582,7 +582,7 @@ public sealed partial class DayReviewViewModel
     private void ChooseSuggestionProject(SuggestionRow row, ProjectOption project) => Dispatcher.UIThread.Post(() =>
     {
         if (project.Id is { } id)
-            ChangeSuggestionProject(row.Suggestion, id);
+            AcceptSuggestionAs(row.Suggestion, id);
     });
 
     /// <summary>Shows the day's suggestions as stored, after a decision (nothing to work out again).</summary>

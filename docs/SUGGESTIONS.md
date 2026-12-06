@@ -478,7 +478,7 @@ and its outline and reach read as if it took that time. The developer chose per-
   `suggestion_breaks` (before/after project, `counted_to`, state open / counted / left out). Decided blocks from before stay,
   so a rejected one still hides a stretch overlapping half of it.
 - Suggestions tab: one row per project with open stretches (count, time, Accept / Reject all of them), its stretches below
-  (project changeable, time, what it adds, certainty, ✓ / ✕), then Breaks (Count, or Count ▾ toward either project between
+  (project list: choosing another accepts the stretch as it; time, what it adds, certainty, ✓ / ✕), then Breaks (Count, or Count ▾ toward either project between
   two; ✕ leaves it out). Footer: Accept Sure and Accept All. The tab's count, and the Overview's, count stretches and breaks.
 - Tool bar: *Unsure ◂ n of m ▸* steps through the open unsure stretches: selects the stretch, puts the playhead on its least
   sure capture, and shows its words on the Suggestions tab.
