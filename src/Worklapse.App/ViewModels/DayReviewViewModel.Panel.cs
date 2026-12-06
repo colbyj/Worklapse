@@ -1,7 +1,10 @@
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Worklapse.Core.History;
 using Worklapse.Core.Projects;
 using Worklapse.Core.Settings;
+using Worklapse.Core.Suggestions;
 
 namespace Worklapse.App.ViewModels;
 
@@ -100,25 +103,97 @@ public sealed partial class DayReviewViewModel
     public bool StripIsHour { get => StripLength == 3600; set { if (value) StripLength = 3600; } }
     public bool StripIsTwoHours { get => StripLength == 7200; set { if (value) StripLength = 7200; } }
 
-    /// <summary>Over the strip: "Selected 14:02–14:31", or what it shows when nothing is.</summary>
-    [ObservableProperty] private string _stripHeading = "Around the playhead";
+    /// <summary>Beside the selection's ends over the strip: its length, and how much of it has no project.</summary>
+    [ObservableProperty] private string _selectionDetail = "";
 
-    /// <summary>Beside the heading: the selection's length, and how much of it has no project.</summary>
-    [ObservableProperty] private string _stripDetail = "";
+    // --- filling the selection -----------------------------------------------------------------
 
-    private void UpdateStripHeading()
+    // The projects either side of the selection, and the open suggestions over it, for its fill buttons.
+    private long? _projectBefore, _projectAfter;
+    private List<StoredSuggestion> _suggestedInSelection = [];
+
+    [ObservableProperty] private string _fillBeforeText = "";
+    [ObservableProperty] private IBrush _fillBeforeBrush = Brushes.Transparent;
+    [ObservableProperty] private string _fillAfterText = "";
+    [ObservableProperty] private IBrush _fillAfterBrush = Brushes.Transparent;
+    [ObservableProperty] private string _fillSuggestedText = "";
+    [ObservableProperty] private IBrush _fillSuggestedBrush = Brushes.Transparent;
+
+    public bool HasFillBefore => _projectBefore is not null;
+    public bool HasFillAfter => _projectAfter is not null;
+    public bool HasFillSuggested => _suggestedInSelection.Count > 0;
+
+    /// <summary>
+    /// The selection's length and what has no project in it, and what its fill buttons offer: the nearest project
+    /// before it and after it (idle and unrecorded time between don't count), and the open suggestions over it.
+    /// </summary>
+    private void UpdateSelectionFills()
+    {
+        _projectBefore = _projectAfter = null;
+        _suggestedInSelection = [];
+        if (_selection.Range is { } range)
+        {
+            var length = range.End - range.Start;
+            var unassigned = UnassignedIn([range]).Aggregate(TimeSpan.Zero, (sum, r) => sum + (r.End - r.Start));
+            SelectionDetail = ProjectTimes.Hm(length) + (unassigned >= length ? ", no project"
+                : unassigned > TimeSpan.Zero ? $", {ProjectTimes.Hm(unassigned)} without a project" : "");
+            _projectBefore = _projectTime.Blocks.LastOrDefault(b => b.Start < range.Start)?.ProjectId;
+            _projectAfter = _projectTime.Blocks.FirstOrDefault(b => b.End > range.End)?.ProjectId;
+            _suggestedInSelection = _suggestions.Stretches.Where(s => s.IsOpen && s.Start < range.End && range.Start < s.End).ToList();
+        }
+        FillBeforeText = _projectBefore is { } before ? $"Like before: {NameOf(before)}" : "";
+        FillBeforeBrush = _projectBefore is { } b1 ? BrushOf(b1) : Brushes.Transparent;
+        FillAfterText = _projectAfter is { } after ? $"Like after: {NameOf(after)}" : "";
+        FillAfterBrush = _projectAfter is { } a1 ? BrushOf(a1) : Brushes.Transparent;
+        var suggested = _suggestedInSelection.Select(s => s.ProjectId).Distinct().ToList();
+        FillSuggestedText = suggested.Count switch
+        {
+            0 => "",
+            1 => $"Suggested: {NameOf(suggested[0])}" + (_suggestedInSelection.Any(s => s.State != SuggestionState.Chosen)
+                ? $" {_suggestedInSelection.Where(s => s.State != SuggestionState.Chosen).Min(s => s.Confidence):P0}" : ""),
+            _ => $"Accept {_suggestedInSelection.Count} Suggestions",
+        };
+        FillSuggestedBrush = suggested.Count == 1 ? BrushOf(suggested[0]) : Brushes.Transparent;
+        OnPropertyChanged(nameof(HasFillBefore));
+        OnPropertyChanged(nameof(HasFillAfter));
+        OnPropertyChanged(nameof(HasFillSuggested));
+    }
+
+    /// <summary>Gives the selection the project before it: what has no project in it, or all of it when it all has one.</summary>
+    [RelayCommand]
+    private void FillLikeBefore()
+    {
+        if (_projectBefore is { } id)
+            Fill(id);
+    }
+
+    /// <summary>Gives the selection the project after it, as <see cref="FillLikeBefore"/> does.</summary>
+    [RelayCommand]
+    private void FillLikeAfter()
+    {
+        if (_projectAfter is { } id)
+            Fill(id);
+    }
+
+    private void Fill(long projectId)
     {
         if (_selection.Range is not { } range)
-        {
-            StripHeading = "Around the playhead";
-            StripDetail = "";
             return;
-        }
-        var length = range.End - range.Start;
-        var unassigned = UnassignedIn([range]).Aggregate(TimeSpan.Zero, (sum, r) => sum + (r.End - r.Start));
-        StripHeading = $"Selected {RangeText(range.Start, range.End)}";
-        StripDetail = ProjectTimes.Hm(length) + (unassigned >= length ? ", no project"
-            : unassigned > TimeSpan.Zero ? $", {ProjectTimes.Hm(unassigned)} without a project" : "");
+        if (HasUnassigned([range]))
+            SetUnassigned([range], projectId);
+        else
+            SetProject(range, projectId);
+    }
+
+    /// <summary>Accepts the open suggestions over the selection.</summary>
+    [RelayCommand]
+    private void AcceptSelectedSuggestions()
+    {
+        var stretches = _suggestedInSelection;
+        if (stretches.Count == 0)
+            return;
+        Edit(stretches.Select(s => s.ProjectId).Distinct().Count() == 1 ? SeveralText("Accept", stretches) : $"Accept {stretches.Count} Suggestions",
+            () => AcceptSuggestions(stretches));
     }
 
     // --- the playhead's row in the lists -------------------------------------------------------

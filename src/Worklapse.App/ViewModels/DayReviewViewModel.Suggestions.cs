@@ -348,12 +348,13 @@ public sealed partial class DayReviewViewModel
         TimelineChanged?.Invoke();
     }
 
-    /// <summary>Tints the stretches that overlap the selection.</summary>
+    /// <summary>Tints the stretches that overlap the selection; the selection's Suggested button follows.</summary>
     private void MarkSelectedSuggestions()
     {
         var range = _selection.Range;
         foreach (var row in SuggestionRows.OfType<SuggestionRow>())
             row.IsPicked = range is { } r && row.Suggestion.Start < r.End && r.Start < row.Suggestion.End;
+        UpdateSelectionFills();
     }
 
     private BreakRow BreakRowOf(StoredBreak suggestedBreak)

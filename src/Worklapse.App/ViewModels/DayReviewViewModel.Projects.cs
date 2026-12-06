@@ -550,7 +550,7 @@ public sealed partial class DayReviewViewModel
         foreach (var app in AppRows)
             app.InSelection = inSelection.TryGetValue(app.Program!.Value, out var time) ? time : null;
         MarkSelectedSuggestions();
-        UpdateStripHeading();
+        UpdateSelectionFills();
         if (_selection.Range is not { } range)
             return;
 
