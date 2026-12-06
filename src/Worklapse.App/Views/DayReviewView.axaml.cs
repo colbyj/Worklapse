@@ -256,11 +256,14 @@ public partial class DayReviewView : UserControl
         }
     }
 
-    /// <summary>After a step through the unsure suggestions, scrolls the Suggestions tab to the one stepped to.</summary>
+    /// <summary>After a step through the unsure suggestions, scrolls the Suggestions tab and the timeline to the one stepped to.</summary>
     private void OnUnsureStepped(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>
     {
         if (_viewModel.SuggestionRows.OfType<SuggestionRow>().FirstOrDefault(r => r.IsCurrent) is { } row)
+        {
             SuggestionList.ContainerFromItem(row)?.BringIntoView();
+            Reveal(row);
+        }
     }, DispatcherPriority.Loaded);
 
     private void UpdateTimeline()
@@ -344,20 +347,37 @@ public partial class DayReviewView : UserControl
             || !_viewModel.DaySegments.Contains(row))
             return;
         _viewModel.Pick(row.From, row.To, Extends(e));
+        Reveal(row);
     }
 
     /// <summary>A click on a stretch's row (not its project or buttons) shows it: selected, at the capture least sure of.</summary>
     private void OnStretchPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control { DataContext: SuggestionRow row } control && e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+        {
             _viewModel.CheckStretch(row.Suggestion);
+            Reveal(row);
+        }
+    }
+
+    /// <summary>A click on an app's row (not its marks) brings its time into view on the timeline, if none of it shows.</summary>
+    private void OnAppPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: DayAppRow row } control && e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+            Reveal(row);
     }
 
     private void OnMarkedPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control { DataContext: MarkedRange marked } control && e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+        {
             _viewModel.Pick(marked.Start, marked.End, Extends(e));
+            Reveal(marked);
+        }
     }
+
+    /// <summary>Scrolls the zoomed timeline to a row's time when it's out of view.</summary>
+    private void Reveal(object row) => Timeline.Reveal(_viewModel.SecondsOf(row));
 
     private static bool Extends(PointerPressedEventArgs e) =>
         e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(KeyModifiers.Control);

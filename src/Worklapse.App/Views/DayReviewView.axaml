@@ -18,10 +18,10 @@
     <!--
       An app or site, with its two marks, which set its time on this day by hand, and its time in the selection (its row tinted
       when it has some). Pointing at the row shows on the timeline its time, which is what its marks decide (tabbing to a mark
-      shows it too). Right-click for what to do with all its time on the day.
+      shows it too), and clicking it brings that time into view on a zoomed timeline. Right-click for what to do with all its time on the day.
     -->
     <DataTemplate x:Key="AppTemplate" x:DataType="vm:DayAppRow">
-      <Border Classes="row app" Classes.picked="{Binding IsPicked}" Tag="row" ContextRequested="OnAppContextRequested"
+      <Border Classes="row app" Classes.picked="{Binding IsPicked}" Tag="row" ContextRequested="OnAppContextRequested" PointerPressed="OnAppPressed"
               PointerEntered="OnReachEnter" PointerExited="OnReachExit">
         <Grid>
           <Grid.ColumnDefinitions>

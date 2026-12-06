@@ -183,6 +183,36 @@ public sealed class TimelineControl : ThemedControl
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// While zoomed in, scrolls the least needed to bring time picked in the side panel into view. A range that fits is
+    /// shown whole, clear of the ends; a longer one, or one of several, is left alone while any of it shows, else the one
+    /// nearest is brought in from its start (the end it's nearer to, for one that fits).
+    /// </summary>
+    public void Reveal(IReadOnlyList<(double Start, double End)> ranges)
+    {
+        if (_zoom is not { } zoom || ranges.Count == 0)
+            return;
+        var length = zoom.End - zoom.Start;
+        var margin = length * FollowMargin;
+        if (ranges.Count > 1 && ranges.Any(r => r.Start < zoom.End && r.End > zoom.Start))
+            return;
+        var nearest = ranges.MinBy(r => r.End < zoom.Start ? zoom.Start - r.End : r.Start > zoom.End ? r.Start - zoom.End : 0);
+        double start;
+        if (nearest.End - nearest.Start <= length - 2 * margin)
+        {
+            if (nearest.Start >= zoom.Start && nearest.End <= zoom.End)
+                return;
+            start = nearest.Start < zoom.Start ? nearest.Start - margin : nearest.End + margin - length;
+        }
+        else
+        {
+            if (nearest.Start < zoom.End && nearest.End > zoom.Start)
+                return;
+            start = nearest.Start - margin;
+        }
+        Show((start, start + length));
+    }
+
     /// <summary>Zooms all the way out.</summary>
     public void ShowAll() => Show(null);
 

@@ -378,6 +378,10 @@ public sealed partial class DayReviewViewModel
         }
     }
 
+    /// <summary>A side panel row's time on the timeline (seconds of the day), for bringing it into view; empty for none.</summary>
+    public IReadOnlyList<(double Start, double End)> SecondsOf(object row) =>
+        ReachOf(row, null)?.Select(r => (SecondsOf(r.Start), SecondsOf(r.End))).ToList() ?? [];
+
     /// <summary>Shows on the timeline what a row's control reaches (<paramref name="part"/>: "onTask", "project", or the whole row).</summary>
     public void ShowReach(ReachSource source, object? row, string? part)
     {
