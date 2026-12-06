@@ -549,6 +549,12 @@ and its outline and reach read as if it took that time. The developer chose per-
 - Read Past Days, catching up and the Settings button work on Linux unchanged (the host offers them whenever the
   platform has a reader); no Windows-only gating remained in the UI.
 
+**Short stretches offered, 2026-12-06**: the developer saw short on-task segments with no project and no suggestion. Over
+the last ten days 130 of 167 such bits were stretches adding under a minute, dropped by `MinimumAdds` (51 touched the same
+project's time; the rest were isolated or next to another project); 28 were guessed as no project, 6 were below *Offer
+when*. The developer chose to offer every stretch however short (rather than only those touching the project's time):
+`MinimumAdds` is gone, and a guess too short to offer no longer counts as time away for the breaks around it.
+
 ## Risks and unknowns
 
 - Hand labels are noisy (billing blocks, inconsistent short switches); scores are a guide, not a guarantee.

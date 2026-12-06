@@ -119,9 +119,6 @@ public static class SuggestionBuilder
     /// </summary>
     private const double SecondsPerPiece = 10;
 
-    /// <summary>A stretch that would add less than this isn't worth showing.</summary>
-    public static readonly TimeSpan MinimumAdds = TimeSpan.FromMinutes(1);
-
     /// <summary>How many words a suggestion shows as evidence.</summary>
     private const int EvidenceWords = 8;
 
@@ -164,7 +161,10 @@ public static class SuggestionBuilder
         return Candidates(day, classifier, limits.Glance, optOuts, notRunning);
     }
 
-    /// <summary>Every stretch worth offering but for its certainty: one that adds at least <see cref="MinimumAdds"/>.</summary>
+    /// <summary>
+    /// Every stretch worth offering but for its certainty: however short. A minimum of a minute left on-task time with no
+    /// project and nothing offered for it, 130 bits in ten days (2026-12-06), so it went.
+    /// </summary>
     private static List<Candidate> Candidates(Day day, ProjectClassifier classifier, TimeSpan glance, SuggestionOptOuts optOuts,
         IReadOnlySet<long> notRunning)
     {
@@ -181,7 +181,7 @@ public static class SuggestionBuilder
             var last = StretchEnd(day, first, project, glance);
             if (!optOuts.UnsuggestedProjects.Contains(project) && !notRunning.Contains(project)
                 && Stretch(day, first, last, project, classifier) is { } candidate
-                && candidate.Suggestion.Adds >= MinimumAdds)
+                && candidate.Suggestion.Adds > TimeSpan.Zero)
                 candidates.Add(candidate);
             first = last + 1;
         }
