@@ -325,6 +325,12 @@ public sealed partial class DayReviewViewModel
     [ObservableProperty] private string _assignedTotalText = "";
     [ObservableProperty] private string _loggedTotalText = "";
 
+    /// <summary>Over the labelling: how much of the day's active time has no project yet.</summary>
+    [ObservableProperty] private string _unlabelledText = "";
+
+    /// <summary>How much of the day's active time has a project, out of 100.</summary>
+    [ObservableProperty] private double _labelledPercent;
+
     /// <summary>The day's note, saved when the box loses the focus.</summary>
     [ObservableProperty] private string _dayNote = "";
 
@@ -398,6 +404,10 @@ public sealed partial class DayReviewViewModel
         _projectsById = Projects.GetProjects().ToDictionary(p => p.Id);
         _handSpans = Projects.GetSpans(dayStart, dayEnd);
         _projectTime = ProjectTimeline.Build(Captures, _handSpans, dayStart, dayEnd, _maxCaptureLength);
+        var unlabelled = _projectTime.Unassigned.Active;
+        UnlabelledText = _projectTime.Active == TimeSpan.Zero ? "Nothing active to label"
+            : unlabelled == TimeSpan.Zero ? "All active time has a project" : $"{ProjectTimes.Hm(unlabelled)} active without a project";
+        LabelledPercent = _projectTime.Active == TimeSpan.Zero ? 100 : 100 * (1 - unlabelled / _projectTime.Active);
 
         // Lists: every project not archived, and archived ones something on this day is linked to or marked with.
         var linked = Captures.SelectMany(c => new[] { c.AppProjectId, c.SiteProjectId, c.RuleProjectId }).Where(id => id is not null).Select(id => id!.Value).ToHashSet();

@@ -339,6 +339,12 @@
           <Border DockPanel.Dock="Top" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
                   BorderThickness="0,0,0,1" Padding="8,4,8,0">
             <StackPanel Spacing="2">
+              <!-- How far the day's labelling has got. -->
+              <DockPanel Margin="0,0,0,4">
+                <ProgressBar DockPanel.Dock="Right" Width="80" Minimum="0" Maximum="100" Value="{Binding LabelledPercent}" VerticalAlignment="Center"
+                             ToolTip.Tip="How much of the day's active time has a project" />
+                <TextBlock Text="{Binding UnlabelledText}" Classes="secondary" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
                   <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsHalfHour}" Content="30m" ToolTip.Tip="Show half an hour around the playhead" />
