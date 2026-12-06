@@ -67,15 +67,19 @@ public sealed partial class DayReviewViewModel
             MoveTo(at);
     }
 
-    /// <summary>A double click: selects the project block there, or on the activity lane the segment there (or the gap).</summary>
+    /// <summary>
+    /// A double click: selects the project block there, or the unlabelled stretch there (see <see cref="UnlabelledAround"/>);
+    /// on the activity lane, the segment there (or the gap).
+    /// </summary>
     public void DoubleClick(double seconds, bool projectLane)
     {
         (DateTimeOffset Start, DateTimeOffset End)? range = null;
         if (projectLane)
         {
             var at = TimeAt(seconds);
-            if (_projectTime.Blocks.FirstOrDefault(b => b.Start <= at && at < b.End) is { } block)
-                range = (block.Start, block.End);
+            range = _projectTime.Blocks.FirstOrDefault(b => b.Start <= at && at < b.End) is { } block
+                ? (block.Start, block.End)
+                : UnlabelledAround(at);
         }
         else if (_timeline.CaptureAt(seconds) is { } index)
         {
@@ -220,6 +224,28 @@ public sealed partial class DayReviewViewModel
         if (segment is not null && segment != _playheadSegment)
             PlayheadSegmentChanged?.Invoke(segment);
         _playheadSegment = segment;
+    }
+
+    /// <summary>
+    /// The time with no project around a moment: between the project blocks either side, trimmed to the active time
+    /// in it, so idle time inside it stays in but idle at its ends (lunch before the next block) doesn't. Null when
+    /// nothing active is there.
+    /// </summary>
+    private (DateTimeOffset Start, DateTimeOffset End)? UnlabelledAround(DateTimeOffset at)
+    {
+        var from = _projectTime.Blocks.LastOrDefault(b => b.End <= at)?.End ?? DateTimeOffset.MinValue;
+        var to = _projectTime.Blocks.FirstOrDefault(b => b.Start > at)?.Start ?? DateTimeOffset.MaxValue;
+        DateTimeOffset? start = null, end = null;
+        for (var i = 0; i < Captures.Count; i++)
+        {
+            var c = Captures[i];
+            if (!c.IsActive || c.PendingDelete || c.Time < from || c.Time >= to)
+                continue;
+            start ??= c.Time;
+            var captureEnd = _timeline.End(i);
+            end = captureEnd < to ? captureEnd : to;
+        }
+        return start is { } s && end is { } e && e > s ? (s, e) : null;
     }
 
     // --- rows picked in the day's lists --------------------------------------------------------
