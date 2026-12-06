@@ -331,6 +331,26 @@
               BorderBrush="{DynamicResource UiSeparatorBrush}" BorderThickness="1,0,0,0">
         <Grid x:Name="PanelGrid" RowDefinitions="*,Auto,Auto">
           <DockPanel>
+          <!--
+            The zoomed strip: a larger copy of the time around the playhead, under the selection's heading. Clicking or
+            dragging on it moves only the playhead; dragging the selection's edges changes the selection.
+          -->
+          <Border DockPanel.Dock="Top" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
+                  BorderThickness="0,0,0,1" Padding="8,4,8,0">
+            <StackPanel Spacing="2">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                  <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsHalfHour}" Content="30m" ToolTip.Tip="Show half an hour around the playhead" />
+                  <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsHour}" Content="1h" ToolTip.Tip="Show an hour around the playhead" />
+                  <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsTwoHours}" Content="2h" ToolTip.Tip="Show two hours around the playhead" />
+                </StackPanel>
+                <TextBlock Text="{Binding StripHeading}" Classes="strong" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding StripDetail}" Classes="secondary" VerticalAlignment="Center" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <controls:TimelineControl x:Name="ZoomStrip" ShowsLaneNames="False"
+                                        ToolTip.Tip="Click or drag to move the playhead; drag the selection's edges to change it" />
+            </StackPanel>
+          </Border>
           <!-- A selection: its ends (typeable), and what to do with it, whichever tab shows. -->
           <Border DockPanel.Dock="Bottom" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
                   BorderThickness="0,1,0,0" Padding="8,6,8,8" IsVisible="{Binding HasSelection}">

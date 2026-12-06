@@ -89,6 +89,38 @@ public sealed partial class DayReviewViewModel
         SelectRange(r.Start, r.End);
     }
 
+    // --- the zoomed strip -----------------------------------------------------------------------
+
+    /// <summary>How long a time the zoomed strip shows around the playhead, in seconds: half an hour, an hour or two.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StripIsHalfHour), nameof(StripIsHour), nameof(StripIsTwoHours))]
+    private double _stripLength = 3600;
+
+    public bool StripIsHalfHour { get => StripLength == 1800; set { if (value) StripLength = 1800; } }
+    public bool StripIsHour { get => StripLength == 3600; set { if (value) StripLength = 3600; } }
+    public bool StripIsTwoHours { get => StripLength == 7200; set { if (value) StripLength = 7200; } }
+
+    /// <summary>Over the strip: "Selected 14:02–14:31", or what it shows when nothing is.</summary>
+    [ObservableProperty] private string _stripHeading = "Around the playhead";
+
+    /// <summary>Beside the heading: the selection's length, and how much of it has no project.</summary>
+    [ObservableProperty] private string _stripDetail = "";
+
+    private void UpdateStripHeading()
+    {
+        if (_selection.Range is not { } range)
+        {
+            StripHeading = "Around the playhead";
+            StripDetail = "";
+            return;
+        }
+        var length = range.End - range.Start;
+        var unassigned = UnassignedIn([range]).Aggregate(TimeSpan.Zero, (sum, r) => sum + (r.End - r.Start));
+        StripHeading = $"Selected {RangeText(range.Start, range.End)}";
+        StripDetail = ProjectTimes.Hm(length) + (unassigned >= length ? ", no project"
+            : unassigned > TimeSpan.Zero ? $", {ProjectTimes.Hm(unassigned)} without a project" : "");
+    }
+
     // --- the playhead's row in the lists -------------------------------------------------------
 
     /// <summary>The Segments row the playhead moved into, for the list to scroll to.</summary>
