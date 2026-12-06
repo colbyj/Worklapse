@@ -75,16 +75,12 @@ public abstract partial class ProgramMarksRow : ObservableObject
     /// <summary>The check box's tooltip: what it marks, and how that time counts now.</summary>
     public string OnTaskTip => Program is not { } program ? ""
         : $"{OnTaskState}. Checked: on-task, clear: off-task, for this {(this is SegmentRow ? "stretch" : $"day's {program.Name}")} only. "
-          + (this is SegmentRow { IsFrameLine: true }
-              ? $"To set {program.Name}'s default for every day, right-click its row on the Applications tab."
-              : $"Right-click to set {program.Name}'s default for every day.");
+          + $"Right-click to set {program.Name}'s default for every day.";
 
     /// <summary>The project box's tooltip.</summary>
     public string ProjectTip => Program is not { } program ? ""
         : $"The project of this {(this is SegmentRow ? "stretch" : $"day's {program.Name}")} only, set by hand. "
-          + (this is SegmentRow { IsFrameLine: true }
-              ? $"To link {program.Name} to a project on every day, right-click its row on the Applications tab."
-              : $"Right-click to link {program.Name} to a project on every day.");
+          + $"Right-click to link {program.Name} to a project on every day.";
 
     private string OnTaskState => _onTask switch
     {
@@ -109,7 +105,7 @@ public abstract partial class ProgramMarksRow : ObservableObject
     }
 }
 
-/// <summary>An app or site used on the day (or in the selection), on the Applications tab.</summary>
+/// <summary>An app or site used on the day, on the Apps tab.</summary>
 public sealed class DayAppRow(ProgramKey program, TimeSpan active, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)> time,
     bool? onTask, ProjectOption? project, Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, bool> markTime,
     Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption> setProject)
@@ -120,8 +116,8 @@ public sealed class DayAppRow(ProgramKey program, TimeSpan active, IReadOnlyList
 }
 
 /// <summary>
-/// A recorded segment: one app or site in a row, or idle, or not recorded (in a selection, on the Recorded Segments
-/// tab, or the one the playhead is in). Its Project and On-task mark that stretch of time only (by hand).
+/// A recorded segment on the Segments tab: one app or site in a row, or idle, or not recorded. Its Project and On-task
+/// mark that stretch of time only (by hand).
 /// </summary>
 public sealed class SegmentRow(DateTimeOffset from, DateTimeOffset to, string range, string name, ProgramKey? program, bool? onTask,
     ProjectOption? project, Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, bool>? markTime,
@@ -129,9 +125,6 @@ public sealed class SegmentRow(DateTimeOffset from, DateTimeOffset to, string ra
     : ProgramMarksRow(program, [(from, to)], onTask, project, markTime, setProject)
 {
     private bool _isPicked;
-
-    /// <summary>The current frame's line, which has no menu of its own (its tooltips send you to the Applications tab).</summary>
-    public bool IsFrameLine { get; init; }
 
     public DateTimeOffset From => from;
     public DateTimeOffset To => to;
@@ -280,10 +273,19 @@ public sealed partial class DayReviewViewModel
 
     [ObservableProperty] private bool _isSidePanelOpen = true;
 
-    /// <summary>The panel's tab: 0 Segments, 1 Applications, 2 Suggestions, 3 Time Log, 4 Marked.</summary>
+    /// <summary>The labelling tab: 0 Suggestions, 1 Apps, 2 Segments.</summary>
     [ObservableProperty] private int _panelTab;
 
-    private const int SuggestionsTab = 2;
+    private const int SuggestionsTab = 0;
+
+    /// <summary>Review, under the labelling: Time Log and Marked, open or folded to a bar with their totals.</summary>
+    [ObservableProperty] private bool _isReviewOpen;
+
+    /// <summary>Review's tab: 0 Time Log, 1 Marked.</summary>
+    [ObservableProperty] private int _reviewTab;
+
+    [RelayCommand]
+    private void ToggleReview() => IsReviewOpen = !IsReviewOpen;
 
     public ObservableCollection<DayAppRow> AppRows { get; } = [];
 
@@ -302,12 +304,6 @@ public sealed partial class DayReviewViewModel
     [ObservableProperty] private string _selectionStartText = "";
     [ObservableProperty] private string _selectionEndText = "";
     [ObservableProperty] private string _selectionLengthText = "";
-
-    /// <summary>The apps and sites used in the selection, with their marks (which apply to every day).</summary>
-    public ObservableCollection<DayAppRow> SelectionApps { get; } = [];
-    [ObservableProperty] private string _selectionAppsTotalText = "";
-
-    public ObservableCollection<SegmentRow> SelectionRuns { get; } = [];
 
     // The ends of the selection, typed: applied when the box loses the focus; shown back as they are when they don't read.
     partial void OnSelectionStartTextChanged(string value) => ApplyTypedSelection(value, start: true);
@@ -400,7 +396,6 @@ public sealed partial class DayReviewViewModel
 
         // The rows pointed at are new ones now; what they reached may have changed.
         _reach.Clear();
-        UpdateFrameSegment(force: true);
         SelectionChanged();
         // What has a project changed, so the suggestions may have too.
         RefreshSuggestions();
@@ -432,7 +427,7 @@ public sealed partial class DayReviewViewModel
 
     /// <summary>
     /// The whole day's segments, from the first capture to the end of the last, or further for time set to a project
-    /// while nothing was recorded (an evening call); that's the span shown beside the Day button too.
+    /// while nothing was recorded (an evening call).
     /// </summary>
     private void BuildDaySegments()
     {
@@ -446,12 +441,8 @@ public sealed partial class DayReviewViewModel
             if (start is null || from < start) start = from;
             if (end is null || to > end) end = to;
         }
-        DaySpanText = "";
         if (start is { } s && end is { } e && e > s)
-        {
             BuildSegments((s, e), DaySegments);
-            DaySpanText = RangeText(s, e);
-        }
     }
 
     /// <summary>The day's projects as the Timesheet lists them: by their first block, then those with only a note or logged time.</summary>
@@ -515,11 +506,9 @@ public sealed partial class DayReviewViewModel
         return false;
     }
 
-    /// <summary>Fills the selection's lists from the selection, if there is one, and marks the day's rows inside it.</summary>
+    /// <summary>Marks the day's rows inside the selection, and shows its ends.</summary>
     private void SelectionChanged()
     {
-        SelectionApps.Clear();
-        SelectionRuns.Clear();
         ClearSelectionProjectCommand.NotifyCanExecuteChanged();
         foreach (var row in DaySegments)
             row.IsPicked = _selection.Contains(row.From, row.To);
@@ -530,9 +519,6 @@ public sealed partial class DayReviewViewModel
 
         ShowSelection();
         SelectionLengthText = ProjectTimes.Hm(range.End - range.Start);
-        BuildAppRows(SelectionApps, range.Start, range.End);
-        SelectionAppsTotalText = DurationText.Of(SpanSummary.For(Captures, range.Start, range.End, _maxCaptureLength).Active);
-        BuildSegments(range, SelectionRuns);
     }
 
     /// <summary>Shows the selection's ends in the boxes, without that counting as typing.</summary>
@@ -605,17 +591,16 @@ public sealed partial class DayReviewViewModel
     }
 
     /// <summary>A segment from..to of what a capture shows, or of time not recorded (no capture).</summary>
-    /// <param name="frameLine">For the current frame's line rather than a list.</param>
-    private SegmentRow Segment(DateTimeOffset from, DateTimeOffset to, CaptureRecord? capture, bool frameLine = false)
+    private SegmentRow Segment(DateTimeOffset from, DateTimeOffset to, CaptureRecord? capture)
     {
         if (capture is not { } c)
-            return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, null, ProjectOf([(from, to)]), null, null) { IsFrameLine = frameLine };
+            return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, null, ProjectOf([(from, to)]), null, null);
         ProgramKey? program = !c.IsActive || c.PendingDelete ? null
             : c.Site is { } site ? new ProgramKey(ProgramKind.Site, site)
             : c.AppName is { } app ? new ProgramKey(ProgramKind.App, app) : null;
         var name = c.PendingDelete ? "Marked for deletion" : !c.IsActive ? "Idle" : program?.Name ?? "Unknown";
         var onTask = program is null ? null : TaskOf([(from, to)]);
-        return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOf([(from, to)]), MarkTimeSoon, SetProjectSoon) { IsFrameLine = frameLine };
+        return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOf([(from, to)]), MarkTimeSoon, SetProjectSoon);
     }
 
     /// <summary>An app's or site's default classification (every day), as the day's captures carry it; null: unclassified.</summary>

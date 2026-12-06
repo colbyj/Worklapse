@@ -39,6 +39,7 @@ public partial class DayReviewView : UserControl
     private bool _closed;
     private (double X, double Width)? _resizingFrom;   // where a drag of the panel's edge started
     private double _exportLabelWidth;                  // what showing the Export buttons' labels adds to the tool bar
+    private double _reviewHeight = 320;                // Review's height while open, set by its splitter
 
     /// <summary>The gap between a tool button's icon and label (Breeze.axaml).</summary>
     private const double ToolButtonSpacing = 5;
@@ -91,6 +92,8 @@ public partial class DayReviewView : UserControl
         {
             if (e.PropertyName is nameof(DayReviewViewModel.SelectedMonitor) or nameof(DayReviewViewModel.FocusOnApplication))
                 UpdateView();
+            else if (e.PropertyName is nameof(DayReviewViewModel.IsReviewOpen))
+                ShowReview();
         };
 
         UpdateTimeline();
@@ -223,6 +226,22 @@ public partial class DayReviewView : UserControl
     }
 
     private static DateTime ToDateTime(DateOnly day) => day.ToDateTime(TimeOnly.MinValue);
+
+    /// <summary>
+    /// Opens Review at the height it last had (its splitter sets it), or folds it to its bar, remembering that height.
+    /// </summary>
+    private void ShowReview()
+    {
+        var row = PanelGrid.RowDefinitions[2];
+        if (_viewModel.IsReviewOpen)
+            row.Height = new GridLength(_reviewHeight);
+        else
+        {
+            if (row.Height.IsAbsolute)
+                _reviewHeight = row.ActualHeight;
+            row.Height = GridLength.Auto;
+        }
+    }
 
     /// <summary>After a step through the unsure suggestions, scrolls the Suggestions tab to the one stepped to.</summary>
     private void OnUnsureStepped(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(() =>

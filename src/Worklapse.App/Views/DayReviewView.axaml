@@ -305,57 +305,16 @@
         </DockPanel>
       </Border>
 
+
       <!--
-        The side panel: the current frame, then five tabs. Segments and Applications list the day or the selection (their
-        Day / Selection buttons); Suggestions, Time Log and Marked are always the whole day. While there's a selection, its
-        ends and what to do with it sit at the bottom, whichever tab shows. Its left edge resizes the panel.
+        The side panel: labelling on top (Suggestions, Apps and Segments, each the whole day), and under it Review (Time
+        Log and Marked), folded to a bar with their totals until opened, with a splitter between. While there's a
+        selection, its ends and what to do with it sit under the labelling tabs. Its left edge resizes the panel.
       -->
       <Border DockPanel.Dock="Right" Width="{Binding PanelWidth}" IsVisible="{Binding IsSidePanelOpen}" Background="{DynamicResource UiViewBrush}"
               BorderBrush="{DynamicResource UiSeparatorBrush}" BorderThickness="1,0,0,0">
-        <DockPanel>
-          <!-- The current frame, marked like the playhead: its app or site, its segment, and that segment's two marks. -->
-          <Border DockPanel.Dock="Top" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
-                  BorderThickness="0,0,0,1" Padding="8,4,8,5">
-            <StackPanel Spacing="2">
-              <DockPanel Height="18">
-                <TextBlock DockPanel.Dock="Right" Classes="hint" VerticalAlignment="Center">
-                  <Run Text="Segment " /><Run Text="{Binding FrameRangeText}" /><Run Text=" · " /><Run Text="{Binding FrameLengthText}" />
-                </TextBlock>
-                <Canvas Width="9" Height="14" VerticalAlignment="Center" Margin="0,0,6,0">
-                  <Rectangle Width="8" Height="5" RadiusX="1.5" RadiusY="1.5" Fill="{x:Static theming:AppBrushes.Marked}" />
-                  <Rectangle Canvas.Left="3" Canvas.Top="4" Width="2" Height="10" Fill="{x:Static theming:AppBrushes.Marked}" />
-                </Canvas>
-                <TextBlock Text="Current frame" Classes="strong" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding FrameTime}" Classes="strong" VerticalAlignment="Center" Margin="6,0,0,0" />
-              </DockPanel>
-              <Grid ColumnDefinitions="Auto,*" Height="20">
-                <Ellipse Width="9" Height="9" Fill="{Binding FrameStateBrush}" ToolTip.Tip="{Binding FrameState}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FrameName}">
-                  <Run Text="{Binding FrameName}" FontWeight="SemiBold" />
-                  <Run Text="{Binding FrameIn}" Foreground="{DynamicResource UiSecondaryTextBrush}" />
-                </TextBlock>
-              </Grid>
-              <ContentControl Content="{Binding FrameSegment}" Height="24">
-                <ContentControl.ContentTemplate>
-                  <DataTemplate x:DataType="vm:SegmentRow">
-                    <DockPanel IsVisible="{Binding HasProgram}">
-                      <ComboBox DockPanel.Dock="Right" Width="200" Classes="cell" Tag="project"
-                                ItemsSource="{Binding $parent[UserControl].((vm:DayReviewViewModel)DataContext).ProjectOptions}"
-                                SelectedItem="{Binding Project}" PlaceholderText="Mixed" ItemTemplate="{StaticResource ProjectOptionTemplate}"
-                                PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
-                                DropDownClosed="OnReachDropDownClosed" AutomationProperties.Name="Project of this segment"
-                                ToolTip.Tip="{Binding ProjectTip}" />
-                      <TextBlock DockPanel.Dock="Right" Text="Project" VerticalAlignment="Center" Margin="0,0,8,0" />
-                      <CheckBox Content="On-task" IsChecked="{Binding OnTask}" Tag="onTask" VerticalAlignment="Center"
-                                PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
-                                ToolTip.Tip="{Binding OnTaskTip}" />
-                    </DockPanel>
-                  </DataTemplate>
-                </ContentControl.ContentTemplate>
-              </ContentControl>
-            </StackPanel>
-          </Border>
-
+        <Grid x:Name="PanelGrid" RowDefinitions="*,Auto,Auto">
+          <DockPanel>
           <!-- A selection: its ends (typeable), and what to do with it, whichever tab shows. -->
           <Border DockPanel.Dock="Bottom" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
                   BorderThickness="0,1,0,0" Padding="8,6,8,8" IsVisible="{Binding HasSelection}">
@@ -400,120 +359,6 @@
           </Border>
 
           <TabControl Classes="panel" SelectedIndex="{Binding PanelTab}" Padding="0" Margin="6,4,6,0">
-            <TabItem Header="Segments" ToolTip.Tip="Recorded segments">
-              <DockPanel>
-                <!-- The day or the selection: only this tab and Applications follow it. -->
-                <DockPanel DockPanel.Dock="Top" Margin="0,2,0,2">
-                  <Panel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,6,0">
-                    <TextBlock Text="{Binding DaySpanText}" Classes="secondary" IsVisible="{Binding ShowsDay}" />
-                    <TextBlock Text="{Binding SelectionLengthText}" Classes="secondary" IsVisible="{Binding ShowsSelection}" />
-                  </Panel>
-                  <StackPanel Orientation="Horizontal" Spacing="2">
-                    <RadioButton Classes="tool" GroupName="segmentsScope" IsChecked="{Binding ShowsDay}" ToolTip.Tip="The whole day" AutomationProperties.Name="Day">
-                      <StackPanel>
-                        <ic:SymbolIcon Symbol="CalendarDay" />
-                        <TextBlock Text="Day" />
-                      </StackPanel>
-                    </RadioButton>
-                    <RadioButton Classes="tool" GroupName="segmentsScope" IsChecked="{Binding ShowsSelection}" IsEnabled="{Binding HasSelection}"
-                                 ToolTip.Tip="What's in the selection" AutomationProperties.Name="Selection">
-                      <StackPanel>
-                        <ic:SymbolIcon Symbol="SelectObject" />
-                        <TextBlock Text="Selection" />
-                      </StackPanel>
-                    </RadioButton>
-                  </StackPanel>
-                </DockPanel>
-                <Grid DockPanel.Dock="Top" Classes="gridHeader">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="122" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="40" />
-                    <ColumnDefinition Width="28" />
-                    <ColumnDefinition Width="0.6*" MinWidth="120" />
-                  </Grid.ColumnDefinitions>
-                  <TextBlock Text="Time" />
-                  <TextBlock Grid.Column="1" Text="Application or site" />
-                  <TextBlock Grid.Column="2" Text="Len." HorizontalAlignment="Right" ToolTip.Tip="Length" />
-                  <TextBlock Grid.Column="3" Text="On" ToolTip.Tip="On-task, for that stretch only: checked on, clear off, a dash unclassified or mixed" />
-                  <TextBlock Grid.Column="4" Text="Project" />
-                </Grid>
-                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
-                  <TextBlock Text="Project and On-task: that stretch only · Right-click for the app's defaults, every day" Classes="hint" />
-                </Border>
-                <Panel>
-                  <ScrollViewer IsVisible="{Binding ShowsDay}">
-                    <ItemsControl ItemsSource="{Binding DaySegments}" ItemTemplate="{StaticResource SegmentTemplate}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <VirtualizingStackPanel />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                  </ScrollViewer>
-                  <ScrollViewer IsVisible="{Binding ShowsSelection}">
-                    <ItemsControl ItemsSource="{Binding SelectionRuns}" ItemTemplate="{StaticResource SegmentTemplate}" />
-                  </ScrollViewer>
-                </Panel>
-              </DockPanel>
-            </TabItem>
-
-            <TabItem Header="Applications">
-              <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,2,0,2">
-                  <Panel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,6,0">
-                    <TextBlock Text="{Binding DaySpanText}" Classes="secondary" IsVisible="{Binding ShowsDay}" />
-                    <TextBlock Text="{Binding SelectionLengthText}" Classes="secondary" IsVisible="{Binding ShowsSelection}" />
-                  </Panel>
-                  <StackPanel Orientation="Horizontal" Spacing="2">
-                    <RadioButton Classes="tool" GroupName="appsScope" IsChecked="{Binding ShowsDay}" ToolTip.Tip="The whole day" AutomationProperties.Name="Day">
-                      <StackPanel>
-                        <ic:SymbolIcon Symbol="CalendarDay" />
-                        <TextBlock Text="Day" />
-                      </StackPanel>
-                    </RadioButton>
-                    <RadioButton Classes="tool" GroupName="appsScope" IsChecked="{Binding ShowsSelection}" IsEnabled="{Binding HasSelection}"
-                                 ToolTip.Tip="What's in the selection" AutomationProperties.Name="Selection">
-                      <StackPanel>
-                        <ic:SymbolIcon Symbol="SelectObject" />
-                        <TextBlock Text="Selection" />
-                      </StackPanel>
-                    </RadioButton>
-                  </StackPanel>
-                </DockPanel>
-                <Grid DockPanel.Dock="Top" Classes="gridHeader">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="58" />
-                    <ColumnDefinition Width="74" />
-                    <ColumnDefinition Width="0.6*" MinWidth="120" />
-                  </Grid.ColumnDefinitions>
-                  <TextBlock Text="Application or site" />
-                  <TextBlock Grid.Column="1" Text="Active" HorizontalAlignment="Right" />
-                  <TextBlock Grid.Column="2" Text="On-task" ToolTip.Tip="This day's time only (the selection's, on its list): checked on, clear off, a dash unclassified or mixed. Right-click a row for its default, every day." />
-                  <TextBlock Grid.Column="3" Text="Project" ToolTip.Tip="This day's time only (the selection's, on its list), set by hand. Right-click a row to link it to a project on every day." />
-                </Grid>
-                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
-                  <DockPanel>
-                    <TextBlock DockPanel.Dock="Left" Text="Active" Classes="strong" />
-                    <Panel DockPanel.Dock="Left" Margin="8,0,0,0">
-                      <TextBlock Text="{Binding AppsTotalText}" Classes="strong" IsVisible="{Binding ShowsDay}" />
-                      <TextBlock Text="{Binding SelectionAppsTotalText}" Classes="strong" IsVisible="{Binding ShowsSelection}" />
-                    </Panel>
-                    <TextBlock Text="This day only · Right-click for the app's defaults, every day" Classes="hint" HorizontalAlignment="Right" />
-                  </DockPanel>
-                </Border>
-                <Panel>
-                  <ScrollViewer IsVisible="{Binding ShowsDay}">
-                    <ItemsControl ItemsSource="{Binding AppRows}" ItemTemplate="{StaticResource AppTemplate}" />
-                  </ScrollViewer>
-                  <ScrollViewer IsVisible="{Binding ShowsSelection}">
-                    <ItemsControl ItemsSource="{Binding SelectionApps}" ItemTemplate="{StaticResource AppTemplate}" />
-                  </ScrollViewer>
-                </Panel>
-              </DockPanel>
-            </TabItem>
-
             <!-- Suggested projects for the day's time without one: accept or reject each, deciding its breaks and switches. -->
             <TabItem ToolTip.Tip="Suggested projects for time without one">
               <TabItem.Header>
@@ -665,6 +510,93 @@
               </DockPanel>
             </TabItem>
 
+            <TabItem Header="Apps" ToolTip.Tip="Applications and sites used, the whole day">
+              <DockPanel>
+                <Grid DockPanel.Dock="Top" Classes="gridHeader">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="58" />
+                    <ColumnDefinition Width="74" />
+                    <ColumnDefinition Width="0.6*" MinWidth="120" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="Application or site" />
+                  <TextBlock Grid.Column="1" Text="Active" HorizontalAlignment="Right" />
+                  <TextBlock Grid.Column="2" Text="On-task" ToolTip.Tip="This day's time only: checked on, clear off, a dash unclassified or mixed. Right-click a row for its default, every day." />
+                  <TextBlock Grid.Column="3" Text="Project" ToolTip.Tip="This day's time only, set by hand. Right-click a row to link it to a project on every day." />
+                </Grid>
+                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="Active" Classes="strong" />
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding AppsTotalText}" Classes="strong" Margin="8,0,0,0" />
+                    <TextBlock Text="This day only · Right-click for the app's defaults, every day" Classes="hint" HorizontalAlignment="Right" />
+                  </DockPanel>
+                </Border>
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding AppRows}" ItemTemplate="{StaticResource AppTemplate}" />
+                </ScrollViewer>
+              </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Segments" ToolTip.Tip="Recorded segments, the whole day">
+              <DockPanel>
+                <Grid DockPanel.Dock="Top" Classes="gridHeader">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="122" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="40" />
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="0.6*" MinWidth="120" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="Time" />
+                  <TextBlock Grid.Column="1" Text="Application or site" />
+                  <TextBlock Grid.Column="2" Text="Len." HorizontalAlignment="Right" ToolTip.Tip="Length" />
+                  <TextBlock Grid.Column="3" Text="On" ToolTip.Tip="On-task, for that stretch only: checked on, clear off, a dash unclassified or mixed" />
+                  <TextBlock Grid.Column="4" Text="Project" />
+                </Grid>
+                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
+                  <TextBlock Text="Project and On-task: that stretch only · Right-click for the app's defaults, every day" Classes="hint" />
+                </Border>
+                <ScrollViewer>
+                  <ItemsControl ItemsSource="{Binding DaySegments}" ItemTemplate="{StaticResource SegmentTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </ScrollViewer>
+              </DockPanel>
+            </TabItem>
+          </TabControl>
+          </DockPanel>
+
+          <GridSplitter Grid.Row="1" Height="5" ResizeDirection="Rows" IsVisible="{Binding IsReviewOpen}" Background="{DynamicResource UiWindowBrush}"
+                        BorderBrush="{DynamicResource UiSeparatorBrush}" BorderThickness="0,1,0,0" />
+
+          <!-- Review: Time Log and Marked. Folded, a bar with the day's totals; open, their tabs under it. -->
+          <DockPanel Grid.Row="2">
+            <Border DockPanel.Dock="Top" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
+                    BorderThickness="0,1,0,0" Padding="4,3,8,3">
+              <DockPanel>
+                <Button Classes="tool" Command="{Binding ToggleReviewCommand}" ToolTip.Tip="Show or hide Time Log and Marked"
+                        AutomationProperties.Name="Review">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="12" IsVisible="{Binding !IsReviewOpen}" />
+                    <ic:SymbolIcon Symbol="ChevronDown" FontSize="12" IsVisible="{Binding IsReviewOpen}" />
+                    <TextBlock Text="Review" Classes="strong" />
+                  </StackPanel>
+                </Button>
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0,0,0">
+                  <TextBlock Text="Time Log" Classes="secondary" />
+                  <TextBlock Text="{Binding AssignedTotalText}" />
+                  <TextBlock Text="·" Classes="secondary" Margin="4,0" />
+                  <TextBlock Text="Marked" Classes="secondary" />
+                  <TextBlock Text="{Binding MarkedTotalText}" IsVisible="{Binding HasMarked}" />
+                  <TextBlock Text="none" Classes="secondary" IsVisible="{Binding HasNoMarked}" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <TabControl Classes="panel" SelectedIndex="{Binding ReviewTab}" Padding="0" Margin="6,4,6,0" IsVisible="{Binding IsReviewOpen}">
             <TabItem Header="Time Log">
               <DockPanel>
                 <Grid DockPanel.Dock="Top" Classes="gridHeader" ColumnDefinitions="*,72,84">
@@ -769,8 +701,9 @@
                 </ScrollViewer>
               </DockPanel>
             </TabItem>
-          </TabControl>
-        </DockPanel>
+            </TabControl>
+          </DockPanel>
+        </Grid>
       </Border>
       <Border x:Name="PanelEdge" DockPanel.Dock="Right" Width="4" Background="Transparent" Cursor="SizeWestEast" IsVisible="{Binding IsSidePanelOpen}"
               PointerPressed="OnPanelEdgePressed" PointerMoved="OnPanelEdgeMoved" PointerReleased="OnPanelEdgeReleased" />

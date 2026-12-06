@@ -124,9 +124,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _dayText = "";
-    [ObservableProperty] private string _frameTime = "";
-    [ObservableProperty] private string _frameState = "";
-    [ObservableProperty] private IBrush _frameStateBrush = AppBrushes.NotRecorded;
     [ObservableProperty] private string _summaryTitle = "";
     [ObservableProperty] private string _summaryRange = "";
     [ObservableProperty] private string _markedTotalText = "";
@@ -210,7 +207,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         }
 
         _selection.Extend(Current, next);
-        ShowSelectionPanel(true);
         MoveTo(next);
     }
 
@@ -231,7 +227,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         var (selected, playhead) = _selection.Drag(anchorSeconds, pointerSeconds, finished);
         if (!selected)
             return;
-        ShowSelectionPanel(true);
         if (playhead is { } index)
             MoveTo(index);
     }
@@ -503,7 +498,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectionEnd));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasCaptureSelection));
-        ShowSelectionPanel(false);
         Current = -1;
         StopHoldingSuggestions();
         _checking = null;
@@ -518,7 +512,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsToday));
         PreviousDayCommand.NotifyCanExecuteChanged();
         NextDayCommand.NotifyCanExecuteChanged();
-        UpdateFrameText();
         UpdateSummary();
         TimelineChanged?.Invoke();
         FrameChanged?.Invoke();
@@ -541,7 +534,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         if (Current < 0)
         {
             // Nothing left to move to (everything deleted): clear the frame shown.
-            UpdateFrameText();
             UpdateMonitorChoices();
             FrameChanged?.Invoke();
         }
@@ -621,7 +613,6 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         if (index < 0 || index >= Captures.Count)
             return;
         Current = index;
-        UpdateFrameText();
         UpdateMonitorChoices();
         TimelineChanged?.Invoke();
         FrameChanged?.Invoke();
@@ -634,38 +625,11 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectionEnd));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasCaptureSelection));
-        if (_selection.Range is null)
-            ShowSelectionPanel(false);
-        OnPropertyChanged(nameof(ShowsDay));
-        OnPropertyChanged(nameof(ShowsSelection));
         MarkSelectionCommand.NotifyCanExecuteChanged();
         ClearSelectionCommand.NotifyCanExecuteChanged();
         UpdateSummary();
         SelectionChanged();
         TimelineChanged?.Invoke();
-    }
-
-    private void UpdateFrameText()
-    {
-        UpdateFrameSegment();
-        if (Current < 0 || Current >= Captures.Count)
-        {
-            FrameTime = "No captures";
-            FrameState = "";
-            FrameStateBrush = AppBrushes.NotRecorded;
-            return;
-        }
-        var c = Captures[Current];
-        FrameTime = c.Time.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-        (FrameState, FrameStateBrush) = c.PendingDelete ? ("Marked for deletion", AppBrushes.Marked)
-            : !c.IsActive ? ("Idle", AppBrushes.Idle)
-            : c.TaskMark is { } onTask ? (onTask ? "On-task (marked)" : "Off-task (marked)", onTask ? AppBrushes.OnTask : AppBrushes.OffTask)
-            : c.Task switch
-            {
-                true => ("On-task", AppBrushes.OnTask),
-                false => ("Off-task", AppBrushes.OffTask),
-                null => ("Unclassified", AppBrushes.Unclassified),
-            };
     }
 
     private void UpdateSummary()

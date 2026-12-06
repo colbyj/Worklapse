@@ -14,53 +14,14 @@ public enum ReachSource
 }
 
 /// <summary>
-/// The side panel: what it's about (the day or the selection), the frame under the playhead, rows picked to select
-/// their time, what a row's menu acts on, and the time a control would change, shown on the timeline.
+/// The side panel: its size, rows picked to select their time, what a row's menu acts on, and the time a control
+/// would change, shown on the timeline.
 /// </summary>
 public sealed partial class DayReviewViewModel
 {
-    private bool _panelOnSelection;
-    private (int First, int Last)? _frameRun;
     private readonly Dictionary<ReachSource, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>> _reach = [];
 
-    // --- what the panel is about ---------------------------------------------------------------
-
-    /// <summary>
-    /// Segments and Applications list the day: the Day button of their Day / Selection pair. The other tabs (Suggestions,
-    /// Time Log, Marked) are always about the whole day.
-    /// </summary>
-    public bool ShowsDay
-    {
-        get => !ShowsSelection;
-        set
-        {
-            if (value)
-                ShowSelectionPanel(false);
-        }
-    }
-
-    /// <summary>Segments and Applications list the selection, while there is one: the Selection button.</summary>
-    public bool ShowsSelection
-    {
-        get => _panelOnSelection && HasSelection;
-        set
-        {
-            if (value && HasSelection)
-                ShowSelectionPanel(true);
-        }
-    }
-
-    /// <summary>The day's first capture to the end of its last, beside the Day button.</summary>
-    [ObservableProperty] private string _daySpanText = "";
-
-    private void ShowSelectionPanel(bool on)
-    {
-        if (_panelOnSelection == on)
-            return;
-        _panelOnSelection = on;
-        OnPropertyChanged(nameof(ShowsDay));
-        OnPropertyChanged(nameof(ShowsSelection));
-    }
+    // --- the panel ----------------------------------------------------------------------------
 
     /// <summary>The panel's width, dragged at its edge; remembered in the settings when the drag ends.</summary>
     [ObservableProperty] private double _panelWidth;
@@ -69,39 +30,6 @@ public sealed partial class DayReviewViewModel
         PanelWidth = Math.Clamp(width, WorklapseSettings.MinReviewPanelWidth, WorklapseSettings.MaxReviewPanelWidth);
 
     public void SavePanelWidth() => _settings.Save(_settings.Current with { ReviewPanelWidth = PanelWidth });
-
-    // --- the frame under the playhead ----------------------------------------------------------
-
-    /// <summary>The segment the playhead is in, with its two marks; null with no captures.</summary>
-    [ObservableProperty] private SegmentRow? _frameSegment;
-    [ObservableProperty] private string _frameName = "";
-    [ObservableProperty] private string _frameIn = "";
-    [ObservableProperty] private string _frameRangeText = "";
-    [ObservableProperty] private string _frameLengthText = "";
-
-    /// <summary>Works out the playhead's segment, unless it's still in the one shown (playing moves it every tick).</summary>
-    private void UpdateFrameSegment(bool force = false)
-    {
-        if (Current < 0 || Current >= Captures.Count)
-        {
-            _frameRun = null;
-            FrameSegment = null;
-            FrameName = FrameIn = FrameRangeText = FrameLengthText = "";
-            return;
-        }
-        if (!force && _frameRun is { } shown && Current >= shown.First && Current <= shown.Last)
-            return;
-
-        var (first, last) = _timeline.RunAround(Current);
-        _frameRun = (first, last);
-        var capture = Captures[first];
-        var (from, to) = _timeline.Span(first, last);
-        FrameSegment = Segment(from, to, capture, frameLine: true);
-        FrameName = FrameSegment.Name;
-        FrameIn = capture.IsActive && !capture.PendingDelete && capture.Site is not null && capture.AppName is { } app ? $"in {app}" : "";
-        FrameRangeText = RangeText(from, to);
-        FrameLengthText = FrameSegment.LengthText;
-    }
 
     // --- the timeline --------------------------------------------------------------------------
 
@@ -158,7 +86,6 @@ public sealed partial class DayReviewViewModel
         if (range is not { } r || r.End <= r.Start)
             return;
         SelectRange(r.Start, r.End);
-        ShowSelectionPanel(true);
     }
 
     // --- rows picked in the day's lists --------------------------------------------------------
