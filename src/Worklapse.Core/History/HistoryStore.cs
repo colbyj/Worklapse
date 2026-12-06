@@ -71,8 +71,8 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         var unrecorded = new List<int>(); // captures from before layouts were recorded
         var captureRows = db.Connection.Query<CaptureRow>("""
             SELECT c.id, c.ts_ms, c.utc_offset_min, c.kind, a.exe_name, c.window_title,
-                   c.window_x, c.window_y, c.window_width, c.window_height, coalesce(a.productive, 0) AS app_on_task, c.pending_delete,
-                   s.domain AS site, s.productive AS site_on_task, c.layout_id, a.project_id AS app_project_id, s.project_id AS site_project_id, c.task_mark
+                   c.window_x, c.window_y, c.window_width, c.window_height, a.on_task AS app_on_task, c.pending_delete,
+                   s.domain AS site, s.on_task AS site_on_task, c.layout_id, a.project_id AS app_project_id, s.project_id AS site_project_id, c.task_mark
             FROM captures c LEFT JOIN apps a ON a.id = c.app_id LEFT JOIN sites s ON s.id = c.site_id
             WHERE c.ts_ms >= $start AND c.ts_ms < $end
             ORDER BY c.ts_ms, c.id;
@@ -135,7 +135,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         // Names and titles only when there are rules to match them against.
         return db.Connection.Query<SampleRow>($"""
             SELECT c.ts_ms, c.utc_offset_min, c.kind, c.pending_delete,
-                   coalesce(c.task_mark, s.productive, a.productive, 0) AS on_task, coalesce(s.project_id, a.project_id) AS project_id,
+                   coalesce(c.task_mark, s.on_task, a.on_task) AS on_task, coalesce(s.project_id, a.project_id) AS project_id,
                    {(rules.IsEmpty ? "NULL AS exe_name, NULL AS window_title" : "a.exe_name, c.window_title")}
             FROM captures c LEFT JOIN apps a ON a.id = c.app_id LEFT JOIN sites s ON s.id = c.site_id
             WHERE c.ts_ms >= $start AND c.ts_ms < $end
@@ -144,7 +144,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
             .Select(r => new ActivitySample(
                 DateTimeOffset.FromUnixTimeMilliseconds(r.TsMs).ToOffset(TimeSpan.FromMinutes(r.UtcOffsetMin)),
                 r.Kind,
-                OnTask: r.OnTask,
+                Task: r.OnTask,
                 PendingDelete: r.PendingDelete,
                 LinkedProjectId: rules.ProjectOf(r.ExeName, r.WindowTitle) ?? r.ProjectId))
             .ToList();
@@ -166,7 +166,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
     /// <summary>
     /// Deletes the captures marked on <paramref name="day"/> (their frame references and screen words go with them, and
     /// what suggestions kept of them: <see cref="SuggestionStore.ForgetDeleted"/>, <see cref="ClassifierFile.Delete"/>), and
-    /// the apps and sites left without captures unless marked on-task or excluded, linked to a project or opted out of
+    /// the apps and sites left without captures unless marked on-task or off-task or excluded, linked to a project or opted out of
     /// suggestions, so their names go too. Queues
     /// the segments the captures used, for the batch encoder to remove the frames nothing refers to any more from
     /// disk; the video stays there until it does.
@@ -201,9 +201,9 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         }
 
         db.Execute("""
-            DELETE FROM apps WHERE productive = 0 AND excluded = 0 AND project_id IS NULL AND read_screen = 1 AND learn = 1
+            DELETE FROM apps WHERE on_task IS NULL AND excluded = 0 AND project_id IS NULL AND read_screen = 1 AND learn = 1
                 AND NOT EXISTS (SELECT 1 FROM captures WHERE app_id = apps.id);
-            DELETE FROM sites WHERE productive = 0 AND excluded = 0 AND project_id IS NULL AND read_screen = 1 AND learn = 1
+            DELETE FROM sites WHERE on_task IS NULL AND excluded = 0 AND project_id IS NULL AND read_screen = 1 AND learn = 1
                 AND NOT EXISTS (SELECT 1 FROM captures WHERE site_id = sites.id);
             """);
         transaction.Commit();
@@ -211,14 +211,14 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
     }
 
     /// <summary>
-    /// Marks an app (every copy with that exe name) or a site on-task or not. Classification is looked up
+    /// Marks an app (every copy with that exe name) or a site on-task (true), off-task (false) or unclassified (null). Classification is looked up
     /// when a day is read, so this applies to all history at once.
     /// </summary>
-    public void SetOnTask(ProgramKey program, bool onTask) =>
+    public void SetOnTask(ProgramKey program, bool? onTask) =>
         db.Connection.Execute(program.Kind == ProgramKind.App
-            ? "UPDATE apps SET productive = $productive WHERE exe_name = $name;"
-            : "UPDATE sites SET productive = $productive WHERE domain = $name;",
-            new { productive = onTask, name = program.Name });
+            ? "UPDATE apps SET on_task = $onTask WHERE exe_name = $name;"
+            : "UPDATE sites SET on_task = $onTask WHERE domain = $name;",
+            new { onTask, name = program.Name });
 
     /// <summary>
     /// Excludes an app (every copy with that exe name) or a site from recording, or includes it again. The
@@ -280,12 +280,12 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
                        CASE WHEN kind = 0 AND pending_delete = 0
                             THEN min(coalesce(lead(ts_ms) OVER (ORDER BY ts_ms, id) - ts_ms, $max), $max) ELSE 0 END AS ms
                 FROM captures)
-            SELECT 0 AS kind, a.exe_name AS name, max(a.productive) AS on_task, max(a.excluded) AS excluded, coalesce(sum(s.ms), 0) AS ms,
+            SELECT 0 AS kind, a.exe_name AS name, max(a.on_task) AS on_task, max(a.excluded) AS excluded, coalesce(sum(s.ms), 0) AS ms,
                    max(a.project_id) AS project_id, min(a.read_screen) AS read_screen, min(a.learn) AS learn
             FROM apps a LEFT JOIN spans s ON s.app_id = a.id
             GROUP BY a.exe_name
             UNION ALL
-            SELECT 1, t.domain, t.productive, t.excluded, coalesce(sum(s.ms), 0), t.project_id, t.read_screen, t.learn
+            SELECT 1, t.domain, t.on_task, t.excluded, coalesce(sum(s.ms), 0), t.project_id, t.read_screen, t.learn
             FROM sites t LEFT JOIN spans s ON s.site_id = t.id
             GROUP BY t.id;
             """, new { max = (long)maxCaptureLength.TotalMilliseconds })
@@ -343,7 +343,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         public int? WindowY { get; init; }
         public int? WindowWidth { get; init; }
         public int? WindowHeight { get; init; }
-        public bool AppOnTask { get; init; }
+        public bool? AppOnTask { get; init; }
         public bool PendingDelete { get; init; }
         public string? Site { get; init; }
         public bool? SiteOnTask { get; init; }
@@ -359,7 +359,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
         public int UtcOffsetMin { get; init; }
         public CaptureKind Kind { get; init; }
         public bool PendingDelete { get; init; }
-        public bool OnTask { get; init; }
+        public bool? OnTask { get; init; }
         public long? ProjectId { get; init; }
         public string? ExeName { get; init; }
         public string? WindowTitle { get; init; }
@@ -369,7 +369,7 @@ public sealed class HistoryStore(WorklapseDatabase db, TimeOnly dayStart = defau
     {
         public int Kind { get; init; }
         public required string Name { get; init; }
-        public bool OnTask { get; init; }
+        public bool? OnTask { get; init; }
         public bool Excluded { get; init; }
         public long Ms { get; init; }
         public long? ProjectId { get; init; }

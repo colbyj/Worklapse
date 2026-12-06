@@ -30,7 +30,7 @@ public sealed partial class ProgramRow : ObservableObject
     public string RecordedText => DurationText.Of(Recorded);
 
     /// <summary>The classification in the database; <see cref="OnTask"/> is what the dialog shows.</summary>
-    public bool Saved { get; set; }
+    public bool? Saved { get; set; }
 
     /// <summary>The exclusion in the database; <see cref="Excluded"/> is what the dialog shows.</summary>
     public bool SavedExcluded { get; set; }
@@ -45,7 +45,8 @@ public sealed partial class ProgramRow : ObservableObject
     public bool IsDirty => OnTask != Saved || Excluded != SavedExcluded || Project != SavedProject
         || ReadScreen != SavedReadScreen || Learn != SavedLearn;
 
-    [ObservableProperty] private bool _onTask;
+    /// <summary>On-task (true), off-task (false) or unclassified (null).</summary>
+    [ObservableProperty] private bool? _onTask;
 
     /// <summary>Nothing is recorded while it has the focus.</summary>
     [ObservableProperty] private bool _excluded;
@@ -214,7 +215,7 @@ public sealed partial class ProgramsViewModel : ObservableObject
         IEnumerable<ProgramRow> rows = filter.Length == 0 ? _all : _all.Where(r => r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
         Func<ProgramRow, object> key = Sort switch
         {
-            ProgramSort.OnTask => r => r.OnTask,
+            ProgramSort.OnTask => r => r.OnTask switch { false => 0, null => 1, true => 2 },
             ProgramSort.Excluded => r => r.Excluded,
             ProgramSort.ReadScreen => r => r.ReadScreen,
             ProgramSort.Learn => r => r.Learn,

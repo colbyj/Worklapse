@@ -23,8 +23,10 @@ public sealed record MonitorChoice(MonitorRecord? Monitor, string Label)
 
 public sealed record StatItem(string Label, string Value, string Note, IBrush? Swatch);
 
-/// <summary>One entry of the right-click menu: switches an app or site to <paramref name="MakeOnTask"/>.</summary>
-public sealed record ClassificationChoice(string Label, ProgramKey Program, bool MakeOnTask);
+/// <summary>
+/// One entry of the right-click menu: marks an app or site on-task, off-task or unclassified, from <paramref name="Current"/>.
+/// </summary>
+public sealed record ClassificationChoice(string Label, ProgramKey Program, bool? Current);
 
 /// <param name="More">Apps and sites in the selection beyond those listed.</param>
 public sealed record ClassificationMenu(IReadOnlyList<ClassificationChoice> Choices, int More);
@@ -393,9 +395,9 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Marks an app or site; it applies to all history, and the timeline and totals update.</summary>
-    public void SetOnTask(ProgramKey program, bool onTask)
+    public void SetOnTask(ProgramKey program, bool? onTask)
     {
-        Edit($"Mark {program.Name} as {(onTask ? "On-task" : "Off-task")}", () => _history.SetOnTask(program, onTask));
+        Edit($"Mark {program.Name} as {ClassificationName(onTask)}", () => _history.SetOnTask(program, onTask));
         Reload(Current >= 0 && Current < Captures.Count ? Captures[Current].Id : null);
     }
 
@@ -419,27 +421,32 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
 
     private static ClassificationChoice Choice(ProgramKey program, IReadOnlyList<CaptureRecord> captures, TimeSpan? time)
     {
-        bool onTask;
+        bool? onTask;
         var browserWithSites = false;
         if (program.Kind == ProgramKind.Site)
         {
-            onTask = captures.First(c => c.Site == program.Name).SiteOnTask == true;
+            onTask = captures.First(c => c.Site == program.Name).SiteOnTask;
         }
         else
         {
             var ofApp = captures.Where(c => string.Equals(c.AppName, program.Name, StringComparison.OrdinalIgnoreCase)).ToList();
             onTask = ofApp[0].AppOnTask;
-            // Its classification doesn't reach the pages with a known site, which follow the site.
-            browserWithSites = ofApp.Any(c => c.Site is not null);
+            // Its classification doesn't reach the pages of a classified site, which follow the site.
+            browserWithSites = ofApp.Any(c => c.SiteOnTask is not null);
         }
 
-        var label = $"Mark {program.Name} as {(onTask ? "Off-task" : "On-task")}";
+        var label = $"Mark {program.Name}";
         if (browserWithSites)
-            label += " (pages without a known site)";
+            label += " (pages without a classified site)";
+        label += " as";
         if (time is { } t)
             label += $"  —  {Duration(t)}";
-        return new ClassificationChoice(label, program, !onTask);
+        return new ClassificationChoice(label, program, onTask);
     }
+
+    /// <summary>An app's or site's classification as menus and undo name it.</summary>
+    public static string ClassificationName(bool? onTask) =>
+        onTask switch { true => "On-task", false => "Off-task", null => "Unclassified" };
 
     // --- monitor and speed choices ------------------------------------------------------------
 
@@ -559,7 +566,8 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
             var c = Captures[i];
             var start = Seconds(c);
             var end = start + _timeline.Length(i).TotalSeconds;
-            var kind = !c.IsActive ? TimelineKind.Idle : c.OnTask ? TimelineKind.OnTask : TimelineKind.OffTask;
+            var kind = !c.IsActive ? TimelineKind.Idle
+                : c.Task switch { true => TimelineKind.OnTask, false => TimelineKind.OffTask, null => TimelineKind.Unclassified };
             if (spans.Count > 0 && spans[^1] is var last && last.Kind == kind && last.Marked == c.PendingDelete && start - last.End < 1)
                 spans[^1] = last with { End = end };
             else
@@ -652,8 +660,12 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         (FrameState, FrameStateBrush) = c.PendingDelete ? ("Marked for deletion", AppBrushes.Marked)
             : !c.IsActive ? ("Idle", AppBrushes.Idle)
             : c.TaskMark is { } onTask ? (onTask ? "On-task (marked)" : "Off-task (marked)", onTask ? AppBrushes.OnTask : AppBrushes.OffTask)
-            : c.OnTask ? ("On-task", AppBrushes.OnTask)
-            : ("Off-task", AppBrushes.OffTask);
+            : c.Task switch
+            {
+                true => ("On-task", AppBrushes.OnTask),
+                false => ("Off-task", AppBrushes.OffTask),
+                null => ("Unclassified", AppBrushes.Unclassified),
+            };
     }
 
     private void UpdateSummary()
@@ -676,6 +688,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         Stats.Add(new StatItem("Active", Duration(summary.Active), $"({activeShare}%)", null));
         Stats.Add(new StatItem("On-task", Duration(summary.OnTask), $"({onTaskShare}% of active)", AppBrushes.OnTask));
         Stats.Add(new StatItem("Off-task", Duration(summary.OffTask), "", AppBrushes.OffTask));
+        Stats.Add(new StatItem("Unclassified", Duration(summary.Unclassified), "", AppBrushes.Unclassified));
         Stats.Add(new StatItem("Idle", Duration(summary.Idle), "", AppBrushes.Idle));
         if (summary.NotRecorded >= TimeSpan.FromMinutes(1))
             Stats.Add(new StatItem("Not recorded", Duration(summary.NotRecorded), "", null));

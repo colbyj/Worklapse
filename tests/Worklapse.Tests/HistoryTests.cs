@@ -9,21 +9,25 @@ public class HistoryTests
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
     private static readonly DateTimeOffset Nine = new(2026, 10, 15, 9, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 10, 15, 9, 0, 0)));
 
-    private static CaptureRecord Capture(int secondsAfterNine, CaptureKind kind = CaptureKind.Active, bool onTask = false, bool marked = false,
+    private static CaptureRecord Capture(int secondsAfterNine, CaptureKind kind = CaptureKind.Active, bool? onTask = false, bool marked = false,
         string app = "app.exe", string? site = null, bool? siteOnTask = null) =>
         new(secondsAfterNine, Nine.AddSeconds(secondsAfterNine), kind, app, site, "Title", null, onTask, siteOnTask, marked, [], []);
 
     [Theory]
-    // app on-task, site (null = none), site on-task → counted as on-task
-    [InlineData(false, null, false)]
-    [InlineData(true, null, true)]
-    [InlineData(true, false, false)]  // an on-task browser on a site that isn't
-    [InlineData(false, true, true)]   // a site that is, in a browser that isn't
-    [InlineData(true, true, true)]
-    public void TheSiteDecidesWhenThereIsOneOtherwiseTheApp(bool appOnTask, bool? siteOnTask, bool expected)
+    // app's classification, on a site or not, the site's (null = unclassified) → the capture's (null = unclassified)
+    [InlineData(false, false, null, false)]
+    [InlineData(true, false, null, true)]
+    [InlineData(null, false, null, null)]   // an app nobody has classified
+    [InlineData(true, true, false, false)]  // an on-task browser on a site that's off-task
+    [InlineData(false, true, true, true)]   // an on-task site, in a browser that's off-task
+    [InlineData(true, true, true, true)]
+    [InlineData(true, true, null, true)]    // a site nobody has classified follows its browser
+    [InlineData(null, true, null, null)]
+    public void TheSiteDecidesWhenItIsClassifiedOtherwiseTheApp(bool? appOnTask, bool onSite, bool? siteOnTask, bool? expected)
     {
-        var capture = Capture(0, onTask: appOnTask, app: "firefox.exe", site: siteOnTask is null ? null : "github.com", siteOnTask: siteOnTask);
-        Assert.Equal(expected, capture.OnTask);
+        var capture = Capture(0, onTask: appOnTask, app: "firefox.exe", site: onSite ? "github.com" : null, siteOnTask: siteOnTask);
+        Assert.Equal(expected, capture.Task);
+        Assert.Equal(expected == true, capture.OnTask);
     }
 
     [Fact]
@@ -44,16 +48,20 @@ public class HistoryTests
 
         using var history = new HistoryStore(WorklapseDatabase.Open(folder.Path));
         var day = DateOnly.FromDateTime(Nine.LocalDateTime);
-        bool[] OnTask() => history.LoadDay(day).Captures.Select(c => c.OnTask).ToArray();
-        Assert.Equal([false, false, false, false, false], OnTask());
+        bool?[] Task() => history.LoadDay(day).Captures.Select(c => c.Task).ToArray();
+        Assert.Equal([null, null, null, null, null], Task()); // nothing classified yet
 
         history.SetOnTask(new ProgramKey(ProgramKind.Site, "github.com"), true);
         history.SetOnTask(new ProgramKey(ProgramKind.App, "RIDER64.EXE"), true); // app names ignore case
-        Assert.Equal([false, true, false, true, false], OnTask());
+        history.SetOnTask(new ProgramKey(ProgramKind.Site, "youtube.com"), false);
+        Assert.Equal([null, true, false, true, null], Task());
 
-        // The browser covers only its captures without a known site; youtube.com stays off-task.
+        // The browser covers its captures without a classified site; youtube.com stays off-task.
         history.SetOnTask(new ProgramKey(ProgramKind.App, "firefox.exe"), true);
-        Assert.Equal([true, true, false, true, true], OnTask());
+        Assert.Equal([true, true, false, true, true], Task());
+        // An unclassified site follows its browser.
+        history.SetOnTask(new ProgramKey(ProgramKind.Site, "youtube.com"), null);
+        Assert.Equal([true, true, true, true, true], Task());
         var loaded = history.LoadDay(day).Captures;
         Assert.Equal([null, "github.com", "youtube.com", null, null], loaded.Select(c => c.Site));
 
@@ -62,8 +70,8 @@ public class HistoryTests
         store.InsertCapture(Nine.AddSeconds(50), CaptureKind.Active, portable, "portable", null);
         Assert.True(history.LoadDay(day).Captures[^1].OnTask);
         history.SetOnTask(new ProgramKey(ProgramKind.App, "firefox.exe"), false);
-        Assert.False(history.LoadDay(day).Captures[^1].OnTask);
-        Assert.False(history.LoadDay(day).Captures[0].OnTask);
+        Assert.False(history.LoadDay(day).Captures[^1].Task);
+        Assert.False(history.LoadDay(day).Captures[0].Task);
     }
 
     [Fact]
@@ -131,7 +139,7 @@ public class HistoryTests
         Assert.Equal(TimeSpan.FromSeconds(20), programs[new ProgramKey(ProgramKind.Site, "github.com")].Recorded);
         Assert.Equal(TimeSpan.FromSeconds(25), programs[new ProgramKey(ProgramKind.App, "rider64.exe")].Recorded); // 10 + capped 15
         Assert.True(programs[new ProgramKey(ProgramKind.Site, "github.com")].OnTask);
-        Assert.False(programs[new ProgramKey(ProgramKind.App, "firefox.exe")].OnTask);
+        Assert.Null(programs[new ProgramKey(ProgramKind.App, "firefox.exe")].OnTask); // never classified
     }
 
     [Fact]
@@ -184,6 +192,7 @@ public class HistoryTests
         {
             // Back to schema 4, with captures and an on-task app recorded under it.
             db.Execute("""
+                ALTER TABLE apps ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE apps DROP COLUMN on_task; ALTER TABLE sites ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE sites DROP COLUMN on_task;
                 DROP INDEX ix_captures_task_mark; ALTER TABLE captures DROP COLUMN task_mark;
                 DROP TABLE suggestion_breaks; DROP TABLE suggestions; DROP TABLE screen_words;
                 ALTER TABLE apps DROP COLUMN read_screen; ALTER TABLE apps DROP COLUMN learn;
@@ -204,10 +213,10 @@ public class HistoryTests
         using (var db = WorklapseDatabase.Open(folder.Path))
         {
             using (var version = db.Command("PRAGMA user_version;"))
-                Assert.Equal(16L, version.ExecuteScalar());
+                Assert.Equal(17L, version.ExecuteScalar());
             var history = new HistoryStore(db);
             var captures = history.LoadDay(DateOnly.FromDateTime(Nine.LocalDateTime)).Captures;
-            Assert.Equal([true, false], captures.Select(c => c.OnTask));
+            Assert.Equal([true, null], captures.Select(c => c.Task)); // off-task was the default, so it's unclassified now
             Assert.All(captures, c => Assert.Null(c.Site));
             Assert.All(history.GetPrograms(Interval), p => Assert.False(p.Excluded));
 

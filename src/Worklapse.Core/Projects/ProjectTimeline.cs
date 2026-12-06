@@ -17,8 +17,12 @@ public sealed record ProjectBlock(DateTimeOffset Start, DateTimeOffset End, long
 /// <param name="OnTask">Active time in on-task apps and sites.</param>
 public sealed record ProjectTotals(TimeSpan Assigned, TimeSpan Active, TimeSpan OnTask);
 
-/// <summary>Recorded time marked with no project.</summary>
-public sealed record UnassignedTotals(TimeSpan OnTask, TimeSpan OffTask, TimeSpan Idle);
+/// <summary>Recorded time marked with no project: active time on-task, off-task or unclassified, and idle time.</summary>
+public sealed record UnassignedTotals(TimeSpan OnTask, TimeSpan OffTask, TimeSpan Unclassified, TimeSpan Idle)
+{
+    /// <summary>All of its active time.</summary>
+    public TimeSpan Active => OnTask + OffTask + Unclassified;
+}
 
 /// <summary>A span of time (usually a day) worked out per project.</summary>
 /// <param name="Recorded">Time captured, active or idle (captures marked for deletion left out), project or not.</param>
@@ -26,19 +30,20 @@ public sealed record ProjectTime(IReadOnlyList<ProjectBlock> Blocks, IReadOnlyDi
     TimeSpan Recorded)
 {
     public static ProjectTime Empty { get; } = new([], new Dictionary<long, ProjectTotals>(),
-        new UnassignedTotals(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero), TimeSpan.Zero);
+        new UnassignedTotals(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero), TimeSpan.Zero);
 
     /// <summary>All time marked with a project.</summary>
     public TimeSpan Assigned => Blocks.Aggregate(TimeSpan.Zero, (sum, b) => sum + b.Length);
 
     /// <summary>All time with input, marked with a project or not.</summary>
-    public TimeSpan Active => Totals.Values.Aggregate(Unassigned.OnTask + Unassigned.OffTask, (sum, t) => sum + t.Active);
+    public TimeSpan Active => Totals.Values.Aggregate(Unassigned.Active, (sum, t) => sum + t.Active);
 }
 
 public enum ActivityKind
 {
     OnTask,
     OffTask,
+    Unclassified,
     Idle,
 }
 
@@ -83,7 +88,7 @@ public static class ProjectTimeline
         cuts.Sort();
 
         var blocks = new List<ProjectBlock>();
-        var (unassignedOnTask, unassignedOther, unassignedIdle) = (TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
+        var (unassignedOnTask, unassignedOffTask, unassignedUnclassified, unassignedIdle) = (TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
         var (p, s) = (0, 0);
         for (var i = 0; i + 1 < cuts.Count; i++)
         {
@@ -97,7 +102,7 @@ public static class ProjectTimeline
 
             var length = to - from;
             var active = piece is { Kind: PieceKind.Active } ? length : TimeSpan.Zero;
-            var onTask = piece is { Kind: PieceKind.Active, OnTask: true } ? length : TimeSpan.Zero;
+            var onTask = piece is { Kind: PieceKind.Active, Task: true } ? length : TimeSpan.Zero;
             var project = span is not null ? span.ProjectId : piece?.Link;
 
             if (project is { } id)
@@ -112,8 +117,9 @@ public static class ProjectTimeline
             {
                 if (recorded.Kind == PieceKind.Active)
                 {
-                    if (recorded.OnTask) unassignedOnTask += length;
-                    else unassignedOther += length;
+                    if (recorded.Task is not { } task) unassignedUnclassified += length;
+                    else if (task) unassignedOnTask += length;
+                    else unassignedOffTask += length;
                 }
                 else if (recorded.Kind == PieceKind.Idle)
                 {
@@ -128,11 +134,11 @@ public static class ProjectTimeline
             var sum = totals.GetValueOrDefault(block.ProjectId) ?? new ProjectTotals(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
             totals[block.ProjectId] = new ProjectTotals(sum.Assigned + block.Length, sum.Active + block.Active, sum.OnTask + block.OnTask);
         }
-        return new ProjectTime(blocks, totals, new UnassignedTotals(unassignedOnTask, unassignedOther, unassignedIdle), recordedTime);
+        return new ProjectTime(blocks, totals, new UnassignedTotals(unassignedOnTask, unassignedOffTask, unassignedUnclassified, unassignedIdle), recordedTime);
     }
 
     /// <summary>
-    /// The recorded time in start..end as runs of on-task, off-task and idle time, for an activity lane; time not
+    /// The recorded time in start..end as runs of on-task, off-task, unclassified and idle time, for an activity lane; time not
     /// recorded and captures marked for deletion are gaps.
     /// </summary>
     public static List<ActivityRun> Activity(IReadOnlyList<ActivitySample> captures, DateTimeOffset start, DateTimeOffset end, TimeSpan maxCaptureLength)
@@ -142,7 +148,8 @@ public static class ProjectTimeline
         {
             if (piece.Kind == PieceKind.Marked)
                 continue;
-            var kind = piece.Kind == PieceKind.Idle ? ActivityKind.Idle : piece.OnTask ? ActivityKind.OnTask : ActivityKind.OffTask;
+            var kind = piece.Kind == PieceKind.Idle ? ActivityKind.Idle
+                : piece.Task switch { true => ActivityKind.OnTask, false => ActivityKind.OffTask, null => ActivityKind.Unclassified };
             if (runs.Count > 0 && runs[^1] is var last && last.Kind == kind && last.End == piece.From)
                 runs[^1] = last with { End = piece.To };
             else
@@ -154,7 +161,7 @@ public static class ProjectTimeline
     private enum PieceKind { Active, Idle, Marked }
 
     /// <summary>The time one capture stands for, clipped to the span, and the project its links point to.</summary>
-    private readonly record struct Piece(DateTimeOffset From, DateTimeOffset To, PieceKind Kind, bool OnTask, long? Link);
+    private readonly record struct Piece(DateTimeOffset From, DateTimeOffset To, PieceKind Kind, bool? Task, long? Link);
 
     private static List<Piece> Pieces(IReadOnlyList<ActivitySample> captures, DateTimeOffset start, DateTimeOffset end, TimeSpan maxCaptureLength)
     {
@@ -172,7 +179,7 @@ public static class ProjectTimeline
                 continue;
 
             var kind = capture.PendingDelete ? PieceKind.Marked : capture.IsActive ? PieceKind.Active : PieceKind.Idle;
-            pieces.Add(new Piece(from, to, kind, capture.OnTask, kind == PieceKind.Active ? capture.LinkedProjectId : null));
+            pieces.Add(new Piece(from, to, kind, capture.Task, kind == PieceKind.Active ? capture.LinkedProjectId : null));
         }
         return pieces;
     }

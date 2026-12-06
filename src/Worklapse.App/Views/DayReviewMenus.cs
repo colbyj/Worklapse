@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Controls;
 using Worklapse.App.Controls;
 using Worklapse.App.ViewModels;
+using Worklapse.Core.History;
 using Worklapse.Core.Suggestions;
 
 namespace Worklapse.App.Views;
@@ -115,7 +116,7 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
             }
 
             foreach (var choice in choices)
-                items.Add(Entry(choice.Label, () => viewModel.SetOnTask(choice.Program, choice.MakeOnTask)));
+                items.Add(ClassifyItem(choice.Label, choice.Program, choice.Current));
             if (more > 0)
             {
                 items.Add(new Separator());
@@ -145,7 +146,7 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
         items.AddRange(TimeItems([target], () => viewModel.MarkForDeletion(target)));
         items.Add(new Separator());
         if (row.Program is { } program)
-            items.Add(Entry($"Mark {program.Name} as {(row.OnTask ? "Off-task" : "On-task")}", () => viewModel.SetOnTask(program, !row.OnTask)));
+            items.Add(ClassifyItem($"Mark {program.Name} as", program, row.OnTask));
         items.Add(Entry("Go To", () => viewModel.GoTo(row.From)));
         Open(control, items, [target]);
     }
@@ -163,7 +164,7 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
             return;
         var items = TimeItems(time, () => viewModel.MarkForDeletion(time));
         items.Add(new Separator());
-        items.Add(Entry($"Mark {program.Name} as {(row.OnTask ? "Off-task" : "On-task")}", () => viewModel.SetOnTask(program, !row.OnTask)));
+        items.Add(ClassifyItem($"Mark {program.Name} as", program, row.OnTask));
         items.Add(Entry("Go To", () => viewModel.GoTo(time[0].Start)));
         Open(control, items, time);
     }
@@ -270,6 +271,15 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
             Entry("Off-task", () => viewModel.SetTaskMark(ranges, onTask: false)),
             Entry("App or Site Default", () => viewModel.SetTaskMark(ranges, onTask: null), viewModel.HasTaskMark(ranges)),
         },
+    };
+
+    /// <summary>"Mark X as ▸ On-task / Off-task / Unclassified": an app's or site's classification, every day; its current one is off.</summary>
+    private MenuItem ClassifyItem(string header, ProgramKey program, bool? current) => new()
+    {
+        Header = header,
+        ItemsSource = new bool?[] { true, false, null }
+            .Select(c => (Control)Entry(DayReviewViewModel.ClassificationName(c), () => viewModel.SetOnTask(program, c), c != current))
+            .ToList(),
     };
 
     /// <summary>Opens a row's menu, showing on the timeline what it acts on until it closes.</summary>

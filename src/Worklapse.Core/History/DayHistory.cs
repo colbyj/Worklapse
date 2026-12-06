@@ -13,7 +13,8 @@ public readonly record struct MonitorFrame(long MonitorId, FrameRef Frame);
 
 /// <summary>One capture tick as recorded, with how its app and site are classified now.</summary>
 /// <param name="Site">The website a browser showed (domain only); null for other apps and older captures.</param>
-/// <param name="SiteOnTask">The site's classification; null when there is no site.</param>
+/// <param name="AppOnTask">The app's classification; null when it's unclassified (or there is no app).</param>
+/// <param name="SiteOnTask">The site's classification; null when there is no site or it's unclassified.</param>
 /// <param name="MonitorIds">
 /// The monitors attached at the time, captured or not (ascending ids, see <see cref="DayHistory.Monitors"/>): as
 /// recorded, or for captures recorded before that, as <see cref="MonitorLayouts"/> works it out.
@@ -30,7 +31,7 @@ public sealed record CaptureRecord(
     string? Site,
     string? WindowTitle,
     PixelRect? Window,
-    bool AppOnTask,
+    bool? AppOnTask,
     bool? SiteOnTask,
     bool PendingDelete,
     IReadOnlyList<MonitorFrame> Frames,
@@ -43,11 +44,14 @@ public sealed record CaptureRecord(
     public bool IsActive => Kind == CaptureKind.Active;
 
     /// <summary>
-    /// On-task ("productive" in the database): a mark set by hand on its time decides, then
-    /// the more specific classification: the site's when there is one, otherwise the app's. So a browser marked on-task
-    /// counts only for pages without a known site.
+    /// On-task (true), off-task (false) or unclassified (null): a mark set by hand on its time decides, then the more
+    /// specific classification: the site's when it has one, otherwise the app's. So a browser marked on-task counts for
+    /// pages whose site isn't classified.
     /// </summary>
-    public bool OnTask => TaskMark ?? SiteOnTask ?? AppOnTask;
+    public bool? Task => TaskMark ?? SiteOnTask ?? AppOnTask;
+
+    /// <summary>Classified on-task (<see cref="Task"/>); unclassified time is not.</summary>
+    public bool OnTask => Task == true;
 
     /// <summary>
     /// The project this capture's rules and links point to: a window title rule's when one matches, otherwise the site's
@@ -62,12 +66,15 @@ public sealed record CaptureRecord(
 /// links point to (<see cref="CaptureRecord.LinkedProjectId"/>). Read for many days at once
 /// (<see cref="HistoryStore.LoadSamples"/>) without names, titles or frames.
 /// </summary>
-public readonly record struct ActivitySample(DateTimeOffset Time, CaptureKind Kind, bool OnTask, bool PendingDelete, long? LinkedProjectId)
+public readonly record struct ActivitySample(DateTimeOffset Time, CaptureKind Kind, bool? Task, bool PendingDelete, long? LinkedProjectId)
 {
     public bool IsActive => Kind == CaptureKind.Active;
 
+    /// <summary>As <see cref="CaptureRecord.OnTask"/>.</summary>
+    public bool OnTask => Task == true;
+
     public static ActivitySample Of(CaptureRecord capture) =>
-        new(capture.Time, capture.Kind, capture.OnTask, capture.PendingDelete, capture.LinkedProjectId);
+        new(capture.Time, capture.Kind, capture.Task, capture.PendingDelete, capture.LinkedProjectId);
 }
 
 public enum ProgramKind
@@ -79,12 +86,12 @@ public enum ProgramKind
 /// <summary>An app (by exe name) or a website (by domain), as classified on-task or not.</summary>
 public readonly record struct ProgramKey(ProgramKind Kind, string Name);
 
-/// <summary>An app or site with its classification and how long it was recorded.</summary>
+/// <summary>An app or site with its classification (null: unclassified) and how long it was recorded.</summary>
 /// <param name="Excluded">Nothing is recorded while it has the focus.</param>
 /// <param name="ProjectId">The project its active time is marked with, if it's linked to one.</param>
 /// <param name="ReadScreen">The text in its windows is read, for suggestions.</param>
 /// <param name="Learn">Its windows teach and sway suggestions.</param>
-public sealed record ProgramUsage(ProgramKey Program, bool OnTask, bool Excluded, TimeSpan Recorded, long? ProjectId = null,
+public sealed record ProgramUsage(ProgramKey Program, bool? OnTask, bool Excluded, TimeSpan Recorded, long? ProjectId = null,
     bool ReadScreen = true, bool Learn = true);
 
 /// <summary>A window title as recorded in an app (by exe name), with its active time.</summary>
@@ -101,11 +108,11 @@ public sealed record DayHistory(DateOnly Day, IReadOnlyList<CaptureRecord> Captu
 }
 
 /// <summary>
-/// Totals for a span of time; durations come from the captures inside it. Idle is time recorded as idle
-/// (no input); NotRecorded is time inside the span with no captures at all (Worklapse not running, paused,
+/// Totals for a span of time; durations come from the captures inside it. Active time is on-task, off-task or
+/// unclassified (<see cref="CaptureRecord.Task"/>). Idle is time recorded as idle (no input); NotRecorded is time inside the span with no captures at all (Worklapse not running, paused,
 /// or the screen locked).
 /// </summary>
-public sealed record SpanSummary(TimeSpan Length, TimeSpan Active, TimeSpan OnTask, TimeSpan OffTask, TimeSpan Idle, TimeSpan Marked, TimeSpan NotRecorded)
+public sealed record SpanSummary(TimeSpan Length, TimeSpan Active, TimeSpan OnTask, TimeSpan OffTask, TimeSpan Unclassified, TimeSpan Idle, TimeSpan Marked, TimeSpan NotRecorded)
 {
     /// <summary>
     /// Sums a span. Each capture stands for the time until the next one, capped at
@@ -115,6 +122,7 @@ public sealed record SpanSummary(TimeSpan Length, TimeSpan Active, TimeSpan OnTa
     {
         var active = TimeSpan.Zero;
         var onTask = TimeSpan.Zero;
+        var unclassified = TimeSpan.Zero;
         var marked = TimeSpan.Zero;
         var idle = TimeSpan.Zero;
         foreach (var (capture, length) in Lengths(captures, start, end, maxCaptureLength))
@@ -124,7 +132,9 @@ public sealed record SpanSummary(TimeSpan Length, TimeSpan Active, TimeSpan OnTa
             else if (capture.IsActive)
             {
                 active += length;
-                if (capture.OnTask)
+                if (capture.Task is not { } task)
+                    unclassified += length;
+                else if (task)
                     onTask += length;
             }
             else
@@ -135,7 +145,7 @@ public sealed record SpanSummary(TimeSpan Length, TimeSpan Active, TimeSpan OnTa
 
         var total = end - start;
         var notRecorded = total - active - marked - idle;
-        return new SpanSummary(total, active, onTask, active - onTask, idle, marked,
+        return new SpanSummary(total, active, onTask, active - onTask - unclassified, unclassified, idle, marked,
             notRecorded < TimeSpan.Zero ? TimeSpan.Zero : notRecorded);
     }
 

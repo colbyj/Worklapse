@@ -308,11 +308,11 @@ public static class TimeSnapperImport
             {
                 if (SiteName(program.Name) is not { } domain)
                     continue;
-                db.Connection.Execute("UPDATE sites SET productive = 1 WHERE domain = $name;", new { name = domain });
+                db.Connection.Execute("UPDATE sites SET on_task = 1 WHERE domain = $name;", new { name = domain });
             }
             else
             {
-                db.Connection.Execute("UPDATE apps SET productive = 1 WHERE exe_name = $name;", new { name = program.Name });
+                db.Connection.Execute("UPDATE apps SET on_task = 1 WHERE exe_name = $name;", new { name = program.Name });
             }
         }
         transaction.Commit();

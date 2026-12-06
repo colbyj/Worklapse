@@ -25,14 +25,14 @@ public sealed record ProjectOption(long? Id, string Name, IBrush Brush, string C
 /// </summary>
 public abstract partial class ProgramMarksRow : ObservableObject
 {
-    private readonly Action<ProgramKey, bool>? _setOnTask;
+    private readonly Action<ProgramKey, bool?>? _setOnTask;
     private readonly Action<ProgramKey, ProjectOption>? _setProject;
-    private bool _onTask;
+    private bool? _onTask;
     private ProjectOption? _project;
 
     /// <param name="project">Null when it can't be one choice (a stretch of time partly under one project).</param>
-    protected ProgramMarksRow(ProgramKey? program, bool onTask, ProjectOption? project,
-        Action<ProgramKey, bool>? setOnTask, Action<ProgramKey, ProjectOption>? setProject)
+    protected ProgramMarksRow(ProgramKey? program, bool? onTask, ProjectOption? project,
+        Action<ProgramKey, bool?>? setOnTask, Action<ProgramKey, ProjectOption>? setProject)
     {
         Program = program;
         _onTask = onTask;
@@ -46,7 +46,8 @@ public abstract partial class ProgramMarksRow : ObservableObject
 
     public bool HasProgram => Program is not null;
 
-    public bool OnTask
+    /// <summary>The app's or site's classification: on-task (true), off-task (false) or unclassified (null).</summary>
+    public bool? OnTask
     {
         get => _onTask;
         set
@@ -73,8 +74,8 @@ public abstract partial class ProgramMarksRow : ObservableObject
 }
 
 /// <summary>An app or site used on the day, on the Applications tab.</summary>
-public sealed class DayAppRow(ProgramKey program, TimeSpan active, bool onTask, ProjectOption project,
-    Action<ProgramKey, bool> setOnTask, Action<ProgramKey, ProjectOption> setProject)
+public sealed class DayAppRow(ProgramKey program, TimeSpan active, bool? onTask, ProjectOption project,
+    Action<ProgramKey, bool?> setOnTask, Action<ProgramKey, ProjectOption> setProject)
     : ProgramMarksRow(program, onTask, project, setOnTask, setProject)
 {
     public string Name => Program!.Value.Name;
@@ -86,8 +87,8 @@ public sealed class DayAppRow(ProgramKey program, TimeSpan active, bool onTask, 
 /// tab, or the one the playhead is in). Its Project is the project of that stretch of time only (set by hand);
 /// On-task is the app's or site's.
 /// </summary>
-public sealed class SegmentRow(DateTimeOffset from, DateTimeOffset to, string range, string name, ProgramKey? program, bool onTask,
-    ProjectOption? project, Action<ProgramKey, bool> setOnTask, Action<ProgramKey, ProjectOption> setProject)
+public sealed class SegmentRow(DateTimeOffset from, DateTimeOffset to, string range, string name, ProgramKey? program, bool? onTask,
+    ProjectOption? project, Action<ProgramKey, bool?> setOnTask, Action<ProgramKey, ProjectOption> setProject)
     : ProgramMarksRow(program, onTask, project, setOnTask, setProject)
 {
     private bool _isPicked;
@@ -567,27 +568,27 @@ public sealed partial class DayReviewViewModel
     private SegmentRow Segment(DateTimeOffset from, DateTimeOffset to, CaptureRecord? capture)
     {
         if (capture is not { } c)
-            return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, false, ProjectOfSpan(from, to), SetOnTaskSoon, (_, _) => { });
+            return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, null, ProjectOfSpan(from, to), SetOnTaskSoon, (_, _) => { });
         ProgramKey? program = !c.IsActive || c.PendingDelete ? null
             : c.Site is { } site ? new ProgramKey(ProgramKind.Site, site)
             : c.AppName is { } app ? new ProgramKey(ProgramKind.App, app) : null;
         var name = c.PendingDelete ? "Marked for deletion" : !c.IsActive ? "Idle" : program?.Name ?? "Unknown";
-        var onTask = program is { } p && MarksOf(p).OnTask;
+        var onTask = program is { } p ? MarksOf(p).OnTask : null;
         return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOfSpan(from, to),
             SetOnTaskSoon, (_, project) => SetSpanProjectSoon(from, to, project));
     }
 
     /// <summary>A program's marks as the day's captures carry them (On-task, and its own project link).</summary>
-    private (bool OnTask, long? ProjectId) MarksOf(ProgramKey program)
+    private (bool? OnTask, long? ProjectId) MarksOf(ProgramKey program)
     {
         foreach (var c in Captures)
         {
             if (program.Kind == ProgramKind.Site && c.Site == program.Name)
-                return (c.SiteOnTask == true, c.SiteProjectId);
+                return (c.SiteOnTask, c.SiteProjectId);
             if (program.Kind == ProgramKind.App && string.Equals(c.AppName, program.Name, StringComparison.OrdinalIgnoreCase))
                 return (c.AppOnTask, c.AppProjectId);
         }
-        return (false, null);
+        return (null, null);
     }
 
     /// <summary>
@@ -617,7 +618,7 @@ public sealed partial class DayReviewViewModel
     private void SetSpanProjectSoon(DateTimeOffset from, DateTimeOffset to, ProjectOption project) =>
         Dispatcher.UIThread.Post(() => SetProject((from, to), project.Id));
 
-    private void SetOnTaskSoon(ProgramKey program, bool onTask) =>
+    private void SetOnTaskSoon(ProgramKey program, bool? onTask) =>
         Dispatcher.UIThread.Post(() => SetOnTask(program, onTask));
 
     /// <summary>Links an app or site to a project (all history); the day is reloaded to show it.</summary>

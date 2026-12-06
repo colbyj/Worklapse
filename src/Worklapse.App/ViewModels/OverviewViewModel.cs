@@ -201,7 +201,7 @@ public sealed partial class OverviewViewModel(SettingsStore settings, Suggestion
             return;
         var days = data.Days
             .Where(d => d.Extent is not null
-                && (d.Time.Unassigned.OnTask + d.Time.Unassigned.OffTask > TimeSpan.Zero || data.Suggestions.GetValueOrDefault(d.Day) > 0))
+                && (d.Time.Unassigned.Active > TimeSpan.Zero || data.Suggestions.GetValueOrDefault(d.Day) > 0))
             .Select(d => d.Day)
             .OrderByDescending(d => d)
             .ToList();
@@ -272,6 +272,7 @@ public sealed partial class OverviewViewModel(SettingsStore settings, Suggestion
                 {
                     ActivityKind.OnTask => TimelineKind.OnTask,
                     ActivityKind.OffTask => TimelineKind.OffTask,
+                    ActivityKind.Unclassified => TimelineKind.Unclassified,
                     _ => TimelineKind.Idle,
                 }, Marked: false))
                 .ToList();
@@ -303,7 +304,7 @@ public sealed partial class OverviewViewModel(SettingsStore settings, Suggestion
             var time = summary.Time;
             var bar = data.Catalog.ByCategory(time.Totals.Keys)
                 .Select(g => new BarSegment(g.Projects.Sum(p => time.Totals[p].Assigned.TotalSeconds), ProjectCatalog.BrushOf(g.Category)))
-                .Append(new BarSegment((time.Unassigned.OnTask + time.Unassigned.OffTask).TotalSeconds, AppBrushes.NotRecorded, Hatched: true))
+                .Append(new BarSegment(time.Unassigned.Active.TotalSeconds, AppBrushes.NotRecorded, Hatched: true))
                 .Where(s => s.Value > 0)
                 .ToList();
             var logged = data.LoggedByDay.GetValueOrDefault(day);
@@ -340,12 +341,13 @@ public sealed partial class OverviewViewModel(SettingsStore settings, Suggestion
                         Cells(totals.Assigned[project]), Hm(totals.Assigned[project].SumTime(t => t)), Hm(totals.Logged.GetValueOrDefault(project))));
         }
 
-        var noProject = totals.OnTask.Zip(totals.OffTask, (p, o) => p + o).ToArray();
+        var noProject = totals.OnTask.Select((t, i) => t + totals.OffTask[i] + totals.Unclassified[i]).ToArray();
         AddGroup(NoProjectKey, "No project", null, noProject, "–");
         if (!_collapsed.Contains(NoProjectKey))
         {
             Tree.Add(new OverviewTreeRow("On-task", AppBrushes.OnTask, false, false, null, Cells(totals.OnTask), Hm(totals.OnTask.SumTime(t => t)), "–"));
             Tree.Add(new OverviewTreeRow("Off-task", AppBrushes.OffTask, false, false, null, Cells(totals.OffTask), Hm(totals.OffTask.SumTime(t => t)), "–"));
+            Tree.Add(new OverviewTreeRow("Unclassified", AppBrushes.Unclassified, false, false, null, Cells(totals.Unclassified), Hm(totals.Unclassified.SumTime(t => t)), "–"));
         }
 
         var assigned = totals.AssignedPerColumn();

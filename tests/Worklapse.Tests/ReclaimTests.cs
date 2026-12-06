@@ -357,6 +357,7 @@ public class ReclaimTests
         {
             // Schema 3, as left by deletes made before space was reclaimed.
             db.Execute("""
+                ALTER TABLE apps ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE apps DROP COLUMN on_task; ALTER TABLE sites ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE sites DROP COLUMN on_task;
                 DROP INDEX ix_captures_task_mark; ALTER TABLE captures DROP COLUMN task_mark;
                 DROP TABLE suggestion_breaks; DROP TABLE suggestions; DROP TABLE screen_words;
                 ALTER TABLE apps DROP COLUMN read_screen; ALTER TABLE apps DROP COLUMN learn;
@@ -394,7 +395,7 @@ public class ReclaimTests
         using (var db = WorklapseDatabase.Open(folder.Path))
         {
             using var version = db.Command("PRAGMA user_version;");
-            Assert.Equal(16L, version.ExecuteScalar());
+            Assert.Equal(17L, version.ExecuteScalar());
             using var queued = db.Command("SELECT group_concat(segment_id) FROM reclaim_queue;");
             Assert.Equal(partlyDeleted.ToString(), queued.ExecuteScalar());
         }
@@ -459,7 +460,7 @@ public class ReclaimTests
             var work = store.GetOrAddApp("work.exe", null);
             var game = store.GetOrAddApp(SecretApp, null);
             var onTaskApp = store.GetOrAddApp("editor.exe", null);
-            db.Execute($"UPDATE apps SET productive = 1 WHERE id = {onTaskApp};");
+            db.Execute($"UPDATE apps SET on_task = 1 WHERE id = {onTaskApp};");
             for (var i = 0; i < 200; i++)
                 store.InsertCapture(Nine.AddSeconds(10 * i), CaptureKind.Active, i is >= 50 and < 60 ? game : work,
                     i is >= 50 and < 60 ? SecretTitle : $"Ordinary window {i}", null);

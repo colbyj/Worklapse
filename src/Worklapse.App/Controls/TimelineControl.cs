@@ -12,6 +12,7 @@ public enum TimelineKind
 {
     OnTask,
     OffTask,
+    Unclassified,
     Idle,
 }
 
@@ -274,6 +275,7 @@ public sealed class TimelineControl : ThemedControl
             {
                 TimelineKind.OnTask => AppBrushes.OnTask,
                 TimelineKind.OffTask => AppBrushes.OffTask,
+                TimelineKind.Unclassified => AppBrushes.Unclassified,
                 _ => AppBrushes.Idle,
             };
             using (context.PushOpacity(span.Marked ? 0.3 : 1))

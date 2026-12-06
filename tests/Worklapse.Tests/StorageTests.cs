@@ -1,3 +1,4 @@
+using Worklapse.Core.History;
 using Worklapse.Core.Platform;
 using Worklapse.Core.Storage;
 
@@ -32,7 +33,7 @@ public class StorageTests
         for (var round = 0; round < 10; round++)
         {
             using (var db = WorklapseDatabase.Open(folder.Path))
-                db.Execute("DROP INDEX ix_captures_task_mark; ALTER TABLE captures DROP COLUMN task_mark; PRAGMA user_version = 15;");
+                db.Execute("ALTER TABLE apps ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE apps DROP COLUMN on_task; ALTER TABLE sites ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE sites DROP COLUMN on_task; DROP INDEX ix_captures_task_mark; ALTER TABLE captures DROP COLUMN task_mark; PRAGMA user_version = 15;");
 
             // The recorder, Day review and the Overview's background load all open one when the app starts.
             using var start = new Barrier(4);
@@ -43,7 +44,37 @@ public class StorageTests
                 using var version = db.Command("PRAGMA user_version;");
                 return Convert.ToInt32(version.ExecuteScalar());
             })).ToArray();
-            Assert.All(opened.Select(t => t.GetAwaiter().GetResult()), v => Assert.Equal(16, v));
+            Assert.All(opened.Select(t => t.GetAwaiter().GetResult()), v => Assert.Equal(17, v));
+        }
+    }
+
+    [Fact]
+    public void UpgradingToThreeStateClassificationKeepsOnTaskAndLeavesTheRestUnclassified()
+    {
+        using var folder = new TempFolder();
+        using (var db = WorklapseDatabase.Open(folder.Path))
+        {
+            // Schema 16: on-task or not, off-task by default.
+            db.Execute("""
+                ALTER TABLE apps ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE apps DROP COLUMN on_task; ALTER TABLE sites ADD COLUMN productive INTEGER NOT NULL DEFAULT 0; ALTER TABLE sites DROP COLUMN on_task;
+                PRAGMA user_version = 16;
+                INSERT INTO apps (exe_name, productive) VALUES ('rider64.exe', 1), ('firefox.exe', 0);
+                INSERT INTO sites (domain, productive) VALUES ('github.com', 1), ('youtube.com', 0);
+                """);
+        }
+
+        using (var db = WorklapseDatabase.Open(folder.Path))
+        {
+            using (var version = db.Command("PRAGMA user_version;"))
+                Assert.Equal(17L, version.ExecuteScalar());
+            var programs = new HistoryStore(db).GetPrograms(TimeSpan.FromSeconds(10)).ToDictionary(p => p.Program.Name, p => p.OnTask);
+            Assert.Equal(new Dictionary<string, bool?>
+            {
+                ["rider64.exe"] = true,
+                ["firefox.exe"] = null,
+                ["github.com"] = true,
+                ["youtube.com"] = null,
+            }, programs);
         }
     }
 

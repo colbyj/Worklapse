@@ -70,6 +70,7 @@ public sealed class DayStrip : ThemedControl
                 {
                     TimelineKind.OnTask => AppBrushes.OnTask,
                     TimelineKind.OffTask => AppBrushes.OffTask,
+                    TimelineKind.Unclassified => AppBrushes.Unclassified,
                     _ => AppBrushes.Idle,
                 };
                 context.FillRectangle(brush, new Rect(x0, track.Top, x1 - x0, ActivityHeight));

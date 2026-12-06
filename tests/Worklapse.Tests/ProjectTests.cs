@@ -11,7 +11,7 @@ public class ProjectTests
     private static readonly DateOnly Day = DateOnly.FromDateTime(Nine.LocalDateTime);
 
     private static CaptureRecord Capture(int seconds, long? appProject = null, CaptureKind kind = CaptureKind.Active,
-        string? site = null, long? siteProject = null, bool onTask = false, bool marked = false) =>
+        string? site = null, long? siteProject = null, bool? onTask = false, bool marked = false) =>
         new(seconds, Nine.AddSeconds(seconds), kind, "app.exe", site, "Title", null, onTask, site is null ? null : onTask,
             marked, [], [], appProject, siteProject);
 
@@ -145,7 +145,23 @@ public class ProjectTests
         var time = Build([Capture(0, appProject: 1, onTask: true), Capture(10, appProject: 1), Capture(20, onTask: true), Capture(30)]);
 
         Assert.Equal(new ProjectTotals(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(10)), time.Totals[1]);
-        Assert.Equal(new UnassignedTotals(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15), TimeSpan.Zero), time.Unassigned);
+        Assert.Equal(new UnassignedTotals(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15), TimeSpan.Zero, TimeSpan.Zero), time.Unassigned);
+    }
+
+    [Fact]
+    public void UnclassifiedTimeIsCountedApartFromOffTask()
+    {
+        var captures = new[] { Capture(0, onTask: true), Capture(10, onTask: false), Capture(20, onTask: null), Capture(30, kind: CaptureKind.Idle) };
+        var time = Build(captures);
+
+        Assert.Equal(new UnassignedTotals(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15)),
+            time.Unassigned);
+        Assert.Equal(TimeSpan.FromSeconds(30), time.Active);
+        Assert.Equal([ActivityKind.OnTask, ActivityKind.OffTask, ActivityKind.Unclassified, ActivityKind.Idle],
+            ProjectTimeline.Activity(captures.Select(ActivitySample.Of).ToArray(), Nine.AddHours(-1), Nine.AddHours(1), Max).Select(r => r.Kind));
+
+        var summary = SpanSummary.For(captures, Nine, Nine.AddSeconds(40), Max);
+        Assert.Equal((TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10)), (summary.OnTask, summary.OffTask, summary.Unclassified));
     }
 
     [Fact]
@@ -332,12 +348,14 @@ public class ProjectTests
         history.SetProject(new ProgramKey(ProgramKind.Site, "northwind.example"), client);
         history.SetOnTask(new ProgramKey(ProgramKind.App, "firefox.exe"), true);
         history.SetOnTask(new ProgramKey(ProgramKind.App, "Code.exe"), true);
+        history.SetOnTask(new ProgramKey(ProgramKind.Site, "github.com"), false);
+        history.SetOnTask(new ProgramKey(ProgramKind.Site, "northwind.example"), false);
 
         for (var day = 0; day < 3; day++)
         {
             var at = Nine.AddDays(day);
             recording.InsertCapture(at, CaptureKind.Active, code, "t", null);
-            recording.InsertCapture(at.AddSeconds(10), CaptureKind.Active, firefox, "t", null, github);    // site not on-task, browser's link
+            recording.InsertCapture(at.AddSeconds(10), CaptureKind.Active, firefox, "t", null, github);    // site off-task, browser's link
             recording.InsertCapture(at.AddSeconds(20), CaptureKind.Active, firefox, "t", null, northwind); // the site's link
             recording.InsertCapture(at.AddSeconds(30), CaptureKind.Active, firefox, "t", null);            // no site: the browser decides
             recording.InsertCapture(at.AddSeconds(40), CaptureKind.Idle, null, null, null);
@@ -368,7 +386,7 @@ public class ProjectTests
         history.SetProject(new ProgramKey(ProgramKind.App, "Code.exe"), worklapse);
         history.SetOnTask(new ProgramKey(ProgramKind.App, "Code.exe"), true);
 
-        // Day 1: Code for a minute, then a game, idle, and a capture marked for deletion; one more just before midnight.
+        // Day 1: Code for a minute, then a game (never classified), idle, and a capture marked for deletion; one more just before midnight.
         for (var s = 0; s < 60; s += 10)
             recording.InsertCapture(Nine.AddSeconds(s), CaptureKind.Active, code, "t", null);
         recording.InsertCapture(Nine.AddSeconds(60), CaptureKind.Active, other, "t", null);
@@ -397,7 +415,7 @@ public class ProjectTests
         Assert.Equal((Nine, midnight), one.Extent);
         Assert.Equal(TimeSpan.FromSeconds(60 + 10 + 5), one.Time.Active);                // Code, the game, the last one; not idle or marked
         Assert.Equal(
-            [(0, 60, ActivityKind.OnTask), (60, 70, ActivityKind.OffTask), (70, 80, ActivityKind.Idle)],
+            [(0, 60, ActivityKind.OnTask), (60, 70, ActivityKind.Unclassified), (70, 80, ActivityKind.Idle)],
             one.Activity.Take(3).Select(r => ((int)(r.Start - Nine).TotalSeconds, (int)(r.End - Nine).TotalSeconds, r.Kind)));
         Assert.Equal([new ProjectNote(Day, worklapse, "Panning")], one.Notes);
 

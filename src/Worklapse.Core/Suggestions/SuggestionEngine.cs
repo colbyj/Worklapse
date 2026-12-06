@@ -276,10 +276,10 @@ public sealed class SuggestionEngine
         var learnedFrom = db.ExecuteScalar<string>($"""
             SELECT (SELECT count(*) || ':' || coalesce(sum(start_ms % 1000003 + end_ms % 1000033 + coalesce(project_id, 0)), 0) FROM project_spans)
                 || '|' || (SELECT coalesce(group_concat(id || ',' || project_id || ',' || text || ',' || coalesce(app, ''), ';'), '') FROM title_rules)
-                || '|' || (SELECT coalesce(group_concat(exe_name || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive || ',' || read_screen, ';'), '') FROM apps
-                           WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1 OR read_screen = 0)
-                || '|' || (SELECT coalesce(group_concat(domain || ',' || coalesce(project_id, '') || ',' || learn || ',' || productive || ',' || read_screen, ';'), '') FROM sites
-                           WHERE project_id IS NOT NULL OR learn = 0 OR productive = 1 OR read_screen = 0)
+                || '|' || (SELECT coalesce(group_concat(exe_name || ',' || coalesce(project_id, '') || ',' || learn || ',' || coalesce(on_task, '') || ',' || read_screen, ';'), '') FROM apps
+                           WHERE project_id IS NOT NULL OR learn = 0 OR on_task IS NOT NULL OR read_screen = 0)
+                || '|' || (SELECT coalesce(group_concat(domain || ',' || coalesce(project_id, '') || ',' || learn || ',' || coalesce(on_task, '') || ',' || read_screen, ';'), '') FROM sites
+                           WHERE project_id IS NOT NULL OR learn = 0 OR on_task IS NOT NULL OR read_screen = 0)
                 || '|' || (SELECT coalesce(group_concat(id || ',' || name || ',' || archived || ',' || suggest || ',' || read_screen || ',' || coalesce(starts_on, '') || ',' || coalesce(ends_on, ''), ';'), '') FROM projects)
                 || '|' || (SELECT count(*) || ':' || coalesce(sum(id % 1000003 * (task_mark + 1)), 0) FROM captures WHERE task_mark IS NOT NULL);
             """)!;

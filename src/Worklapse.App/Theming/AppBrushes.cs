@@ -12,6 +12,10 @@ public static class AppBrushes
     // softer or lighter variants on dark backgrounds.
     public static SolidColorBrush OnTask { get; } = new();
     public static SolidColorBrush OffTask { get; } = new();
+
+    /// <summary>Active time whose app or site is neither on-task nor off-task, and that isn't marked either way.</summary>
+    public static SolidColorBrush Unclassified { get; } = new();
+
     public static SolidColorBrush Idle { get; } = new();
     public static SolidColorBrush Marked { get; } = new();
     public static SolidColorBrush NotRecorded { get; } = new();
@@ -51,6 +55,7 @@ public static class AppBrushes
         var dark = palette.IsDark;
         OnTask.Color = dark ? Color.Parse("#3A91D0") : Color.Parse("#2980B9");
         OffTask.Color = Color.Parse("#F39C1F");
+        Unclassified.Color = dark ? Color.Parse("#7E7596") : Color.Parse("#9A8FB0");
         Idle.Color = dark ? Color.Parse("#5C6166") : Color.Parse("#BDC3C7");
         Marked.Color = dark ? Color.Parse("#E35D6A") : Color.Parse("#DA4453");
         NotRecorded.Color = dark ? Color.Parse("#6E757C") : Color.Parse("#A0A4A8");

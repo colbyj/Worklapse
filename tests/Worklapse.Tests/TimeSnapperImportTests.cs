@@ -180,10 +180,10 @@ public class TimeSnapperImportTests
 
         using var store2 = new HistoryStore(WorklapseDatabase.Open(data.Path));
         var programs = store2.GetPrograms(TimeSpan.FromSeconds(10)).ToDictionary(p => p.Program, p => p.OnTask);
-        Assert.Equal(new Dictionary<ProgramKey, bool>
+        Assert.Equal(new Dictionary<ProgramKey, bool?>
         {
             [new(ProgramKind.App, "Code.exe")] = true,
-            [new(ProgramKind.App, "firefox.exe")] = false,
+            [new(ProgramKind.App, "firefox.exe")] = null,
             [new(ProgramKind.App, "rider64.exe")] = true,
             [new(ProgramKind.Site, "mail.google.com")] = true,
         }, programs);

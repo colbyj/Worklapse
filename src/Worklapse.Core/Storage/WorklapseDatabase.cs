@@ -12,7 +12,7 @@ namespace Worklapse.Core.Storage;
 public sealed class WorklapseDatabase : IDisposable
 {
     public const string FileName = "worklapse.db";
-    private const int SchemaVersion = 16;
+    private const int SchemaVersion = 17;
 
     private WorklapseDatabase(string dataFolder, SqliteConnection connection)
     {
@@ -480,6 +480,21 @@ public sealed class WorklapseDatabase : IDisposable
                 CREATE INDEX ix_captures_task_mark ON captures (task_mark) WHERE task_mark IS NOT NULL;
                 """);
             Execute("PRAGMA user_version = 16;");
+        }
+
+        if (version < 17)
+        {
+            // Apps and sites become on-task, off-task or neither: until marked they are unclassified rather than off-task,
+            // so only time marked off-task counts as such. Off-task was the default, so it becomes unclassified.
+            Execute("""
+                ALTER TABLE apps ADD COLUMN on_task INTEGER;    -- 1 = on-task, 0 = off-task, NULL = unclassified
+                ALTER TABLE sites ADD COLUMN on_task INTEGER;
+                UPDATE apps SET on_task = 1 WHERE productive = 1;
+                UPDATE sites SET on_task = 1 WHERE productive = 1;
+                ALTER TABLE apps DROP COLUMN productive;
+                ALTER TABLE sites DROP COLUMN productive;
+                """);
+            Execute("PRAGMA user_version = 17;");
         }
     }
 }
