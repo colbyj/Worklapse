@@ -16,11 +16,12 @@
     </DataTemplate>
 
     <!--
-      An app or site, with its two marks, which set its time on this day (the selection's, on its list) by hand. Pointing at a mark (or tabbing to it) shows on the
-      timeline the time it decides. Right-click for what to do with all its time in the list's day or selection.
+      An app or site, with its two marks, which set its time on this day (the selection's, on its list) by hand. Pointing at the row shows on the
+      timeline its time, which is what its marks decide (tabbing to a mark shows it too). Right-click for what to do with all its time in the list's day or selection.
     -->
     <DataTemplate x:Key="AppTemplate" x:DataType="vm:DayAppRow">
-      <Border Classes="row" Background="Transparent" ContextRequested="OnAppContextRequested">
+      <Border Classes="row" Background="Transparent" Tag="row" ContextRequested="OnAppContextRequested"
+              PointerEntered="OnReachEnter" PointerExited="OnReachExit">
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -45,11 +46,12 @@
 
     <!--
       A recorded segment, on the day's list (click to select it, Shift or Ctrl+click to extend) and in a selection.
+      Pointing at it shows its stretch on the timeline.
       Project and On-task set that stretch only. Right-click for the row's menu, which also sets the app's or site's defaults for every day.
     -->
     <DataTemplate x:Key="SegmentTemplate" x:DataType="vm:SegmentRow">
-      <Border Classes="row segment" Classes.picked="{Binding IsPicked}" PointerPressed="OnSegmentPressed"
-              ContextRequested="OnSegmentContextRequested">
+      <Border Classes="row segment" Classes.picked="{Binding IsPicked}" PointerPressed="OnSegmentPressed" Tag="row"
+              ContextRequested="OnSegmentContextRequested" PointerEntered="OnReachEnter" PointerExited="OnReachExit">
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="122" />

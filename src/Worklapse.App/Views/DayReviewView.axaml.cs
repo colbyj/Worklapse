@@ -280,13 +280,20 @@ public partial class DayReviewView : UserControl
         // Choosing in its list moves the pointer off the combo box; it's still the one being changed.
         if (sender is ComboBox { IsDropDownOpen: true })
             return;
-        _viewModel.ShowReach(ReachSource.Pointer, null, null);
+        ShowReachUnderPointer(sender as Control);
     }
 
     private void OnReachDropDownClosed(object? sender, EventArgs e)
     {
-        if (sender is ComboBox { IsPointerOver: false })
-            _viewModel.ShowReach(ReachSource.Pointer, null, null);
+        if (sender is ComboBox { IsPointerOver: false } comboBox)
+            ShowReachUnderPointer(comboBox);
+    }
+
+    // Leaving a mark for the rest of its row shows the row's time again (the row has no enter of its own then).
+    private void ShowReachUnderPointer(Control? left)
+    {
+        var row = left?.GetVisualAncestors().OfType<Control>().FirstOrDefault(c => c is { IsPointerOver: true, Tag: "row" });
+        _viewModel.ShowReach(ReachSource.Pointer, row?.DataContext, row?.Tag as string);
     }
 
     private void OnReachFocus(object? sender, FocusChangedEventArgs e)

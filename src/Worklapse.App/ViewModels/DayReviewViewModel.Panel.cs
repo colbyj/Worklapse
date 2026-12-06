@@ -327,6 +327,7 @@ public sealed partial class DayReviewViewModel
     private IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? ReachOf(object row, string? part) => (row, part) switch
     {
         (ProgramMarksRow { Program: not null } marks, "onTask" or "project") => marks.Time,
+        (DayAppRow app, _) => app.Time,
         (SegmentRow segment, _) => [(segment.From, segment.To)],
         (TimeLogRow log, _) => BlocksOf(log.ProjectId, null),
         (SuggestionGroupRow group, _) => group.Stretches.Select(s => (s.Start, s.End)).ToList(),
