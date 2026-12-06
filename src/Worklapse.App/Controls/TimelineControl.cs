@@ -97,7 +97,6 @@ public sealed class TimelineControl : ThemedControl
     private int? _edge;                        // the selection's edge being dragged: 0 its start, 1 its end
     private bool _doubleClicked;
     private (double Start, double End)? _zoom; // the time shown while zoomed in; null shows all of it
-    private double? _follow;                   // following the playhead: how long a time is shown around it
     private readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
 
     public TimelineControl()
@@ -107,11 +106,6 @@ public sealed class TimelineControl : ThemedControl
         ClipToBounds = true;
         _dragScroll.Tick += (_, _) => ScrollWhileDragging();
     }
-
-    /// <summary>Whether the lanes are named (Projects, Activity) in a gutter on the left; without, they start at the edge.</summary>
-    public bool ShowsLaneNames { get; set; } = true;
-
-    private double LaneLeft => ShowsLaneNames ? Gutter : 0;
 
     public IReadOnlyList<TimelineSpan> Spans { get; private set; } = [];
     public IReadOnlyList<ProjectLaneBlock> Projects { get; private set; } = [];
@@ -174,13 +168,6 @@ public sealed class TimelineControl : ThemedControl
         Selection = selection;
         Playhead = playhead;
         InvalidateVisual();
-        if (_follow is { } around)
-        {
-            // Following: the playhead is kept in the middle, except while a press here moves it.
-            if (moved && _pressAt is null && playhead is { } p)
-                Show((p - around / 2, p + around / 2));
-            return;
-        }
         if (!moved || _pressAt is not null || playhead is not { } at || _zoom is not { } zoom || (at >= zoom.Start && at <= zoom.End))
             return;
         var length = zoom.End - zoom.Start;
@@ -199,17 +186,6 @@ public sealed class TimelineControl : ThemedControl
     /// <summary>Zooms all the way out.</summary>
     public void ShowAll() => Show(null);
 
-    /// <summary>
-    /// Shows <paramref name="length"/> seconds around the playhead from now on, keeping it in the middle as it moves;
-    /// the wheel no longer zooms.
-    /// </summary>
-    public void FollowPlayhead(double length)
-    {
-        _follow = length;
-        var at = Playhead ?? (ViewStart + ViewEnd) / 2;
-        Show((at - length / 2, at + length / 2));
-    }
-
     /// <summary>While zoomed in, shows the same length of time from <paramref name="start"/>, as near as the day allows.</summary>
     public void ScrollTo(double start)
     {
@@ -220,16 +196,13 @@ public sealed class TimelineControl : ThemedControl
     public override void Render(DrawingContext context)
     {
         var width = Bounds.Width;
-        var laneWidth = Math.Max(0, width - LaneLeft - 1);
-        var lane = new Rect(LaneLeft + 0.5, 0.5, laneWidth, ProjectHeight);
-        var track = new Rect(LaneLeft + 0.5, TrackTop + 0.5, laneWidth, TrackHeight);
+        var laneWidth = Math.Max(0, width - Gutter - 1);
+        var lane = new Rect(Gutter + 0.5, 0.5, laneWidth, ProjectHeight);
+        var track = new Rect(Gutter + 0.5, TrackTop + 0.5, laneWidth, TrackHeight);
         context.FillRectangle(TrackBrush, lane);
         context.FillRectangle(TrackBrush, track);
-        if (ShowsLaneNames)
-        {
-            DrawLaneName("Projects", lane);
-            DrawLaneName("Activity", track);
-        }
+        DrawLaneName("Projects", lane);
+        DrawLaneName("Activity", track);
 
         // Grid and time labels: whole hours, or finer while zoomed in.
         var (shownStart, shownEnd) = (ShownStart, ShownEnd);
@@ -244,12 +217,12 @@ public sealed class TimelineControl : ThemedControl
             if (tick % labelStep != 0)
                 continue;
             var label = Text(TickLabel(tick), LabelBrush);
-            var lx = Math.Clamp(x - label.Width / 2, LaneLeft, Math.Max(LaneLeft, width - label.Width));
+            var lx = Math.Clamp(x - label.Width / 2, Gutter, Math.Max(Gutter, width - label.Width));
             context.DrawText(label, new Point(lx, track.Bottom + ReachGap + ReachHeight + 2));
         }
 
         // Zoomed in, what's on the lanes stops at their ends, clear of the lane names.
-        using var lanesOnly = context.PushClip(new Rect(LaneLeft, 0, laneWidth + 1, Bounds.Height));
+        using var lanesOnly = context.PushClip(new Rect(Gutter, 0, laneWidth + 1, Bounds.Height));
 
         // Projects: each block in its colour, named when the part shown has room; suggestions outlined, their breaks dashed.
         foreach (var block in Projects)
@@ -418,8 +391,8 @@ public sealed class TimelineControl : ThemedControl
         _dragging = true;
         _pointerX = position.X;
         ReportDrag(finished: false);
-        // Held past either end while zoomed in, the timeline scrolls that way (not while following the playhead).
-        if (_zoom is not null && _follow is null && (position.X < LaneLeft || position.X > LaneLeft + LaneWidth))
+        // Held past either end while zoomed in, the timeline scrolls that way.
+        if (_zoom is not null && (position.X < Gutter || position.X > Gutter + LaneWidth))
             _dragScroll.Start();
         else
             _dragScroll.Stop();
@@ -467,8 +440,6 @@ public sealed class TimelineControl : ThemedControl
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
-        if (_follow is not null)
-            return;
         e.Handled = true;
         var sideways = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? (e.Delta.X != 0 ? e.Delta.X : e.Delta.Y) : e.Delta.X;
         var (start, end) = (ShownStart, ShownEnd);
@@ -482,7 +453,7 @@ public sealed class TimelineControl : ThemedControl
             var x = e.GetPosition(this).X;
             var at = Time(x);
             var length = (end - start) / Math.Pow(ZoomStep, e.Delta.Y);
-            var newStart = at - Math.Clamp((x - LaneLeft) / LaneWidth, 0, 1) * length;
+            var newStart = at - Math.Clamp((x - Gutter) / LaneWidth, 0, 1) * length;
             Show((newStart, newStart + length));
         }
         if (_dragging)
@@ -512,7 +483,7 @@ public sealed class TimelineControl : ThemedControl
             _dragScroll.Stop();
             return;
         }
-        var past = _pointerX < LaneLeft ? _pointerX - LaneLeft : Math.Max(0, _pointerX - LaneLeft - LaneWidth);
+        var past = _pointerX < Gutter ? _pointerX - Gutter : Math.Max(0, _pointerX - Gutter - LaneWidth);
         var length = zoom.End - zoom.Start;
         ScrollTo(zoom.Start + Math.Clamp(past / DragScrollReach, -1, 1) * DragScrollStep * length);
         ReportDrag(finished: false);
@@ -549,11 +520,11 @@ public sealed class TimelineControl : ThemedControl
         return start <= end ? 0 : 1;
     }
 
-    private double LaneWidth => Math.Max(1, Bounds.Width - LaneLeft - 1);
+    private double LaneWidth => Math.Max(1, Bounds.Width - Gutter - 1);
 
-    private double X(double seconds) => LaneLeft + (seconds - ShownStart) / (ShownEnd - ShownStart) * LaneWidth;
+    private double X(double seconds) => Gutter + (seconds - ShownStart) / (ShownEnd - ShownStart) * LaneWidth;
 
-    private double Time(double x) => ShownStart + Math.Clamp((x - LaneLeft) / LaneWidth, 0, 1) * (ShownEnd - ShownStart);
+    private double Time(double x) => ShownStart + Math.Clamp((x - Gutter) / LaneWidth, 0, 1) * (ShownEnd - ShownStart);
 
     /// <summary>"09:00".</summary>
     internal static string HourLabel(int hour) => $"{hour % 24:00}:00";

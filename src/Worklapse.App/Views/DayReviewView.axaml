@@ -325,89 +325,82 @@
       <!--
         The side panel: labelling on top (Suggestions, Apps and Segments, each the whole day), and under it Review (Time
         Log and Marked), folded to a bar with their totals until opened, with a splitter between. Over the labelling
-        tabs, the zoomed strip, and while there's a selection, its ends and what to do with it. Its left edge resizes
-        the panel.
+        tabs, how much of the day has no project, and while there's a selection, its ends and what to do with it. Its
+        left edge resizes the panel.
       -->
       <Border DockPanel.Dock="Right" Width="{Binding PanelWidth}" IsVisible="{Binding IsSidePanelOpen}" Background="{DynamicResource UiViewBrush}"
               BorderBrush="{DynamicResource UiSeparatorBrush}" BorderThickness="1,0,0,0">
         <Grid x:Name="PanelGrid" RowDefinitions="*,Auto,Auto">
           <DockPanel>
-          <!--
-            The zoomed strip: a larger copy of the time around the playhead, under the selection's heading. Clicking or
-            dragging on it moves only the playhead; dragging the selection's edges changes the selection.
-          -->
+          <!-- Over the labelling tabs: how far the day's labelling has got, then the selection and what to do with it. -->
           <Border DockPanel.Dock="Top" Background="{DynamicResource UiWindowBrush}" BorderBrush="{DynamicResource UiSeparatorBrush}"
-                  BorderThickness="0,0,0,1" Padding="8,4,8,0">
-            <StackPanel Spacing="2">
-              <!-- How far the day's labelling has got. -->
-              <DockPanel Margin="0,0,0,4">
+                  BorderThickness="0,0,0,1" Padding="8,5,8,6">
+            <StackPanel Spacing="5">
+              <DockPanel>
                 <ProgressBar DockPanel.Dock="Right" Width="80" Minimum="0" Maximum="100" Value="{Binding LabelledPercent}" VerticalAlignment="Center"
                              ToolTip.Tip="How much of the day's active time has a project" />
                 <TextBlock Text="{Binding UnlabelledText}" Classes="secondary" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
               </DockPanel>
-              <DockPanel>
+              <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding !HasSelection}"
+                         Text="Double-click unlabelled time on the timeline's Projects lane to select all of it" />
+              <!-- With a selection: its ends (typeable), its length and how much has no project; marking and clearing it. -->
+              <DockPanel IsVisible="{Binding HasSelection}">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
-                  <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsHalfHour}" Content="30m" ToolTip.Tip="Show half an hour around the playhead" />
-                  <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsHour}" Content="1h" ToolTip.Tip="Show an hour around the playhead" />
-                  <RadioButton Classes="tool" GroupName="strip" IsChecked="{Binding StripIsTwoHours}" Content="2h" ToolTip.Tip="Show two hours around the playhead" />
+                  <Button Classes="tool" Command="{Binding MarkSelectionCommand}" ToolTip.Tip="Mark the selection for deletion" AutomationProperties.Name="Mark for Deletion">
+                    <ic:SymbolIcon Symbol="Delete" />
+                  </Button>
+                  <Button Classes="tool" Command="{Binding ClearSelectionCommand}" ToolTip.Tip="Clear selection (Esc)" AutomationProperties.Name="Clear selection">
+                    <ic:SymbolIcon Symbol="Dismiss" />
+                  </Button>
                 </StackPanel>
-                <TextBlock Text="Around the playhead" Classes="strong" VerticalAlignment="Center" IsVisible="{Binding !HasSelection}" />
-                <!-- With a selection: its ends (typeable), its length and how much has no project. -->
-                <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSelection}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
                   <TextBlock Text="Selected" Classes="strong" VerticalAlignment="Center" Margin="0,0,2,0" />
                   <TextBox Classes="cell" Width="52" Text="{Binding SelectionStartText, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center"
                            AutomationProperties.Name="Selection start" ToolTip.Tip="Type a time to move the start" />
                   <TextBlock Text="–" VerticalAlignment="Center" />
                   <TextBox Classes="cell" Width="52" Text="{Binding SelectionEndText, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center"
                            AutomationProperties.Name="Selection end" ToolTip.Tip="Type a time to move the end" />
-                  <TextBlock Text="{Binding SelectionDetail}" Classes="secondary" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
               </DockPanel>
-              <controls:TimelineControl x:Name="ZoomStrip" ShowsLaneNames="False"
-                                        ToolTip.Tip="Click or drag to move the playhead; drag the selection's edges to change it" />
-              <!-- What to do with the selection: fill it from its neighbours or its suggestion, or set it, clear it, mark it. -->
-              <WrapPanel Orientation="Horizontal" IsVisible="{Binding HasSelection}" Margin="0,0,0,6">
+              <TextBlock Text="{Binding SelectionDetail}" Classes="secondary" IsVisible="{Binding HasSelection}" TextTrimming="CharacterEllipsis" />
+              <!-- Filling the selection: from its suggestion or its neighbours, or a project chosen (Clear Project is in that menu). -->
+              <WrapPanel Orientation="Horizontal" IsVisible="{Binding HasSelection}">
                 <WrapPanel.Styles>
                   <Style Selector="WrapPanel > Button">
-                    <Setter Property="Margin" Value="0,0,6,4" />
+                    <Setter Property="Margin" Value="0,0,4,4" />
+                    <Setter Property="Padding" Value="8,2" />
+                    <Setter Property="MinWidth" Value="0" />
                   </Style>
                 </WrapPanel.Styles>
-                <Button Command="{Binding AcceptSelectedSuggestionsCommand}" IsVisible="{Binding HasFillSuggested}" Classes="accent"
+                <Button Command="{Binding AcceptSelectedSuggestionsCommand}" IsVisible="{Binding HasFillSuggested}"
                         ToolTip.Tip="Accept the suggestions over the selection">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
                     <Border Width="10" Height="10" CornerRadius="2" BorderThickness="1.5" BorderBrush="{Binding FillSuggestedBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding FillSuggestedText}" />
                   </StackPanel>
                 </Button>
                 <Button Command="{Binding FillLikeBeforeCommand}" IsVisible="{Binding HasFillBefore}"
                         ToolTip.Tip="Give what has no project in the selection the project before it (all of it, when it all has one)">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
                     <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{Binding FillBeforeBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding FillBeforeText}" />
                   </StackPanel>
                 </Button>
                 <Button Command="{Binding FillLikeAfterCommand}" IsVisible="{Binding HasFillAfter}"
                         ToolTip.Tip="Give what has no project in the selection the project after it (all of it, when it all has one)">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
                     <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{Binding FillAfterBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding FillAfterText}" />
                   </StackPanel>
                 </Button>
-                <Button x:Name="SetProjectButton" ToolTip.Tip="Set the selection to a project">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button x:Name="SetProjectButton" ToolTip.Tip="Set the selection to a project, or clear its project">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
                     <TextBlock Text="Set Project" />
                     <ic:SymbolIcon Symbol="ChevronDown" FontSize="12" />
                   </StackPanel>
                   <Button.Flyout>
                     <MenuFlyout Placement="BottomEdgeAlignedLeft" />
                   </Button.Flyout>
-                </Button>
-                <Button Content="Clear Project" Command="{Binding ClearSelectionProjectCommand}" ToolTip.Tip="Leave the selection with no project" />
-                <Button Command="{Binding MarkSelectionCommand}" ToolTip.Tip="Mark the selection for deletion" AutomationProperties.Name="Mark for Deletion">
-                  <ic:SymbolIcon Symbol="Delete" />
-                </Button>
-                <Button Command="{Binding ClearSelectionCommand}" ToolTip.Tip="Clear selection (Esc)" AutomationProperties.Name="Clear selection">
-                  <ic:SymbolIcon Symbol="Dismiss" FontSize="12" />
                 </Button>
               </WrapPanel>
             </StackPanel>

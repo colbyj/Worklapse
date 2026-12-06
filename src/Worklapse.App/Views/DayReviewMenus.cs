@@ -62,12 +62,13 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
         return items;
     }
 
-    /// <summary>The Set Project button's menu: the projects to set the selection to, then the same for what has none.</summary>
+    /// <summary>The Set Project button's menu: the projects to set the selection to, the same for what has none, and Clear Project.</summary>
     public List<Control> SetProjectButtonItems()
     {
         var items = ProjectItems(viewModel.SetSelectionProjectCommand.Execute);
         items.Add(new Separator());
         items.Add(SetUnassignedItem(SelectionRanges()));
+        items.Add(Entry("Clear Project", () => viewModel.ClearSelectionProjectCommand.Execute(null), viewModel.HasSelection));
         return items;
     }
 

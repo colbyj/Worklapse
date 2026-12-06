@@ -64,11 +64,11 @@ figure understates it; June 17 is the only like-for-like day.
   The selection-only Projects tab goes (each project's time in the selection is no longer shown; accepted).
   *Redesigned 2026-12-06* (canvas "Day review sidebar redesign", page "One sidebar, four starts"): labelling on top,
   Review (Time Log, Marked) folded under it to a bar with the day's totals, with a splitter when open. Labelling is a
-  progress line, a zoomed strip (30m / 1h / 2h around the playhead: clicking or dragging moves only the playhead,
-  dragging the selection's edges changes it), the selection's typeable ends and fill buttons (Suggested, Like before,
-  Like after, Set Project, Clear Project, Mark for Deletion), then Suggestions · Apps · Segments, always the whole day:
-  rows in the selection tinted, a red ▸ on the playhead's row, Apps with a Sel. column. Day/Selection and the Current
-  frame block go; selecting a gap stays on double-click.
+  progress line, the selection's typeable ends (Mark for Deletion and Clear beside them) and fill buttons (Suggested,
+  Like before, Like after, Set Project ▾ with Clear Project in it), then Suggestions · Apps · Segments, always the
+  whole day: rows in the selection tinted, a red ▸ on the playhead's row, Apps with a Sel. column. Day/Selection and
+  the Current frame block go; double-clicking unlabelled time on the Projects lane selects all of it. A zoomed second
+  timeline around the playhead was tried and taken out the same day: it didn't work.
 - **Timeline.** Set projects filled, suggested stretches outlined in the project's colour with a faint tint (hatched when
   unsure), undecided breaks dashed with a "?" (in the project's colour inside one project's time, grey between two).
   Pointing at a stretch, a project's group or a break lights up its time, like the panel's other controls.

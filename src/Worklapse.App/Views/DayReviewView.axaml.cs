@@ -63,10 +63,6 @@ public partial class DayReviewView : UserControl
         Timeline.EdgeDragged += viewModel.DragEdge;
         Timeline.DoubleClicked += viewModel.DoubleClick;
         Timeline.ShownChanged += UpdateTimelineBar;
-        // The zoomed strip moves only the playhead, but its selection's edges drag as the timeline's do.
-        ZoomStrip.Clicked += (seconds, _) => viewModel.Seek(seconds);
-        ZoomStrip.Dragged += (_, seconds, _) => viewModel.Seek(seconds);
-        ZoomStrip.EdgeDragged += viewModel.DragEdge;
         TimelineBar.Margin = new Thickness(TimelineControl.Gutter, 0, 0, TimelineBar.Margin.Bottom);
         TimelineBar.ValueChanged += (_, _) =>
         {
@@ -98,8 +94,6 @@ public partial class DayReviewView : UserControl
                 UpdateView();
             else if (e.PropertyName is nameof(DayReviewViewModel.IsReviewOpen))
                 ShowReview();
-            else if (e.PropertyName is nameof(DayReviewViewModel.StripLength))
-                ZoomStrip.FollowPlayhead(viewModel.StripLength);
             else if (e.PropertyName is nameof(DayReviewViewModel.PanelTab))
                 Dispatcher.UIThread.Post(ScrollToPlayheadSegment, DispatcherPriority.Loaded);
         };
@@ -272,20 +266,15 @@ public partial class DayReviewView : UserControl
     private void UpdateTimeline()
     {
         Timeline.SetData(_viewModel.Spans, _viewModel.View.Start, _viewModel.View.End);
-        ZoomStrip.SetData(_viewModel.Spans, _viewModel.View.Start, _viewModel.View.End);
-        Timeline.SetProjects(_viewModel.ProjectLane);
-        ZoomStrip.SetProjects(_viewModel.ProjectLane);
-        Timeline.SetMarkers(_viewModel.SelectionSeconds, _viewModel.PlayheadSeconds);
-        ZoomStrip.SetMarkers(_viewModel.SelectionSeconds, _viewModel.PlayheadSeconds);
-        // Another day starts zoomed out, its strip around its playhead; the same day read again keeps its zoom.
+        // Another day starts zoomed out; the same day read again keeps its zoom.
         if (_viewModel.Day.Day != _timelineDay)
         {
             _timelineDay = _viewModel.Day.Day;
             Timeline.ShowAll();
-            ZoomStrip.FollowPlayhead(_viewModel.StripLength);
         }
+        Timeline.SetProjects(_viewModel.ProjectLane);
+        Timeline.SetMarkers(_viewModel.SelectionSeconds, _viewModel.PlayheadSeconds);
         Timeline.SetReach(_viewModel.ReachSeconds);
-        ZoomStrip.SetReach(_viewModel.ReachSeconds);
         UpdateTimelineBar();
     }
 

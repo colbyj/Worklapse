@@ -96,18 +96,9 @@ public sealed partial class DayReviewViewModel
         SelectRange(r.Start, r.End);
     }
 
-    // --- the zoomed strip -----------------------------------------------------------------------
+    // --- the selection, over the labelling tabs --------------------------------------------------
 
-    /// <summary>How long a time the zoomed strip shows around the playhead, in seconds: half an hour, an hour or two.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StripIsHalfHour), nameof(StripIsHour), nameof(StripIsTwoHours))]
-    private double _stripLength = 3600;
-
-    public bool StripIsHalfHour { get => StripLength == 1800; set { if (value) StripLength = 1800; } }
-    public bool StripIsHour { get => StripLength == 3600; set { if (value) StripLength = 3600; } }
-    public bool StripIsTwoHours { get => StripLength == 7200; set { if (value) StripLength = 7200; } }
-
-    /// <summary>Beside the selection's ends over the strip: its length, and how much of it has no project.</summary>
+    /// <summary>Under the selection's ends: its length, and how much of it has no project.</summary>
     [ObservableProperty] private string _selectionDetail = "";
 
     // --- filling the selection -----------------------------------------------------------------
