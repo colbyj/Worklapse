@@ -16,25 +16,30 @@
     </DataTemplate>
 
     <!--
-      An app or site, with its two marks, which set its time on this day (the selection's, on its list) by hand. Pointing at the row shows on the
-      timeline its time, which is what its marks decide (tabbing to a mark shows it too). Right-click for what to do with all its time in the list's day or selection.
+      An app or site, with its two marks, which set its time on this day by hand, and its time in the selection (its row tinted
+      when it has some). Pointing at the row shows on the timeline its time, which is what its marks decide (tabbing to a mark
+      shows it too). Right-click for what to do with all its time on the day.
     -->
     <DataTemplate x:Key="AppTemplate" x:DataType="vm:DayAppRow">
-      <Border Classes="row" Background="Transparent" Tag="row" ContextRequested="OnAppContextRequested"
+      <Border Classes="row app" Classes.picked="{Binding IsPicked}" Tag="row" ContextRequested="OnAppContextRequested"
               PointerEntered="OnReachEnter" PointerExited="OnReachExit">
         <Grid>
           <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="12" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="58" />
-            <ColumnDefinition Width="74" />
+            <ColumnDefinition Width="52" />
+            <ColumnDefinition Width="46" />
+            <ColumnDefinition Width="28" />
             <ColumnDefinition Width="0.6*" MinWidth="120" />
           </Grid.ColumnDefinitions>
-          <TextBlock Text="{Binding Name}" Margin="6,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-          <TextBlock Grid.Column="1" Text="{Binding ActiveText}" HorizontalAlignment="Right" Margin="6,0" />
-          <CheckBox Grid.Column="2" Classes="cell" IsChecked="{Binding OnTask}" Tag="onTask" ToolTip.Tip="{Binding OnTaskTip}"
+          <TextBlock Text="▸" Foreground="{x:Static theming:AppBrushes.Marked}" IsVisible="{Binding IsAtPlayhead}" HorizontalAlignment="Center" ToolTip.Tip="The playhead is here" />
+          <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="2,0,6,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+          <TextBlock Grid.Column="2" Text="{Binding ActiveText}" HorizontalAlignment="Right" Margin="4,0" />
+          <TextBlock Grid.Column="3" Text="{Binding SelectionText}" HorizontalAlignment="Right" Margin="4,0" FontWeight="SemiBold" />
+          <CheckBox Grid.Column="4" Classes="cell" IsChecked="{Binding OnTask}" Tag="onTask" ToolTip.Tip="{Binding OnTaskTip}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
                     AutomationProperties.Name="{Binding Name, StringFormat='On-task: {0}'}" />
-          <ComboBox Grid.Column="3" Classes="cell" Margin="0,1,4,1" Tag="project"
+          <ComboBox Grid.Column="5" Classes="cell" Margin="0,1,4,1" Tag="project"
                     ItemsSource="{Binding $parent[UserControl].((vm:DayReviewViewModel)DataContext).ProjectOptions}"
                     SelectedItem="{Binding Project}" ItemTemplate="{StaticResource ProjectOptionTemplate}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
@@ -54,24 +59,26 @@
               ContextRequested="OnSegmentContextRequested" PointerEntered="OnReachEnter" PointerExited="OnReachExit">
         <Grid>
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="122" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="112" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="40" />
             <ColumnDefinition Width="28" />
             <ColumnDefinition Width="0.6*" MinWidth="120" />
           </Grid.ColumnDefinitions>
-          <TextBlock Text="{Binding RangeText}" Classes="secondary" Margin="6,0" />
-          <TextBlock Grid.Column="1" Text="{Binding Name}" FontStyle="{Binding NameStyle}" Classes.secondary="{Binding !HasProgram}"
+          <TextBlock Text="▸" Foreground="{x:Static theming:AppBrushes.Marked}" IsVisible="{Binding IsAtPlayhead}" HorizontalAlignment="Center" ToolTip.Tip="The playhead is here" />
+          <TextBlock Grid.Column="1" Text="{Binding RangeText}" Classes="secondary" Margin="2,0,6,0" />
+          <TextBlock Grid.Column="2" Text="{Binding Name}" FontStyle="{Binding NameStyle}" Classes.secondary="{Binding !HasProgram}"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-          <TextBlock Grid.Column="2" Text="{Binding LengthText}" HorizontalAlignment="Right" Margin="4,0" />
-          <CheckBox Grid.Column="3" Classes="cell" IsChecked="{Binding OnTask}" IsVisible="{Binding HasProgram}" Tag="onTask" ToolTip.Tip="{Binding OnTaskTip}"
+          <TextBlock Grid.Column="3" Text="{Binding LengthText}" HorizontalAlignment="Right" Margin="4,0" />
+          <CheckBox Grid.Column="4" Classes="cell" IsChecked="{Binding OnTask}" IsVisible="{Binding HasProgram}" Tag="onTask" ToolTip.Tip="{Binding OnTaskTip}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
                     AutomationProperties.Name="{Binding Name, StringFormat='On-task: {0}'}" />
-          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" Margin="7,0,4,0" IsVisible="{Binding ShowsProjectName}">
+          <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" Margin="7,0,4,0" IsVisible="{Binding ShowsProjectName}">
             <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding ProjectBrush}" VerticalAlignment="Center" />
             <TextBlock Text="{Binding ProjectName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="Set by hand" />
           </StackPanel>
-          <ComboBox Grid.Column="4" Classes="cell" Margin="0,1,4,1" IsVisible="{Binding HasProgram}" Tag="project"
+          <ComboBox Grid.Column="5" Classes="cell" Margin="0,1,4,1" IsVisible="{Binding HasProgram}" Tag="project"
                     ItemsSource="{Binding $parent[UserControl].((vm:DayReviewViewModel)DataContext).ProjectOptions}"
                     SelectedItem="{Binding Project}" PlaceholderText="Mixed" ItemTemplate="{StaticResource ProjectOptionTemplate}"
                     PointerEntered="OnReachEnter" PointerExited="OnReachExit" GotFocus="OnReachFocus" LostFocus="OnReachBlur"
@@ -125,6 +132,15 @@
     </Style>
     <Style Selector="Border.row.stretch">
       <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.row.stretch.picked">
+      <Setter Property="Background" Value="{DynamicResource UiAccentTintBrush}" />
+    </Style>
+    <Style Selector="Border.row.app">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.row.app.picked">
+      <Setter Property="Background" Value="{DynamicResource UiAccentTintBrush}" />
     </Style>
     <Style Selector="Border.row.stretch.current">
       <Setter Property="Background" Value="{DynamicResource UiAccentTintBrush}" />
@@ -426,10 +442,12 @@
                       </DataTemplate>
                       <!-- A stretch: its project can be changed before accepting; the one being checked shows its words. -->
                       <DataTemplate DataType="vm:SuggestionRow">
-                        <Border Classes="row stretch" Classes.current="{Binding IsCurrent}" Tag="row" PointerPressed="OnStretchPressed"
+                        <Border Classes="row stretch" Classes.current="{Binding IsCurrent}" Classes.picked="{Binding IsPicked}" Tag="row" PointerPressed="OnStretchPressed"
                                 PointerEntered="OnReachEnter" PointerExited="OnReachExit" ToolTip.Tip="{Binding Tip}">
                           <StackPanel>
                             <Grid ColumnDefinitions="*,126,40,56,64">
+                              <TextBlock Text="▸" Foreground="{x:Static theming:AppBrushes.Marked}" IsVisible="{Binding IsAtPlayhead}"
+                                         HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0" ToolTip.Tip="The playhead is here" />
                               <ComboBox Classes="cell" Margin="20,1,4,1" ItemTemplate="{StaticResource ProjectOptionTemplate}"
                                         ItemsSource="{Binding $parent[UserControl].((vm:DayReviewViewModel)DataContext).AssignableProjects}"
                                         SelectedItem="{Binding Project}" ToolTip.Tip="Change the project before accepting"
@@ -514,15 +532,18 @@
               <DockPanel>
                 <Grid DockPanel.Dock="Top" Classes="gridHeader">
                   <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="58" />
-                    <ColumnDefinition Width="74" />
+                    <ColumnDefinition Width="52" />
+                    <ColumnDefinition Width="46" />
+                    <ColumnDefinition Width="28" />
                     <ColumnDefinition Width="0.6*" MinWidth="120" />
                   </Grid.ColumnDefinitions>
-                  <TextBlock Text="Application or site" />
-                  <TextBlock Grid.Column="1" Text="Active" HorizontalAlignment="Right" />
-                  <TextBlock Grid.Column="2" Text="On-task" ToolTip.Tip="This day's time only: checked on, clear off, a dash unclassified or mixed. Right-click a row for its default, every day." />
-                  <TextBlock Grid.Column="3" Text="Project" ToolTip.Tip="This day's time only, set by hand. Right-click a row to link it to a project on every day." />
+                  <TextBlock Grid.Column="1" Text="Application or site" />
+                  <TextBlock Grid.Column="2" Text="Day" HorizontalAlignment="Right" ToolTip.Tip="Active time on the day" />
+                  <TextBlock Grid.Column="3" Text="Sel." HorizontalAlignment="Right" ToolTip.Tip="Active time in the selection" />
+                  <TextBlock Grid.Column="4" Text="On" ToolTip.Tip="On-task, this day's time only: checked on, clear off, a dash unclassified or mixed. Right-click a row for its default, every day." />
+                  <TextBlock Grid.Column="5" Text="Project" ToolTip.Tip="This day's time only, set by hand. Right-click a row to link it to a project on every day." />
                 </Grid>
                 <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
                   <DockPanel>
@@ -541,23 +562,24 @@
               <DockPanel>
                 <Grid DockPanel.Dock="Top" Classes="gridHeader">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="122" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="112" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="40" />
                     <ColumnDefinition Width="28" />
                     <ColumnDefinition Width="0.6*" MinWidth="120" />
                   </Grid.ColumnDefinitions>
-                  <TextBlock Text="Time" />
-                  <TextBlock Grid.Column="1" Text="Application or site" />
-                  <TextBlock Grid.Column="2" Text="Len." HorizontalAlignment="Right" ToolTip.Tip="Length" />
-                  <TextBlock Grid.Column="3" Text="On" ToolTip.Tip="On-task, for that stretch only: checked on, clear off, a dash unclassified or mixed" />
-                  <TextBlock Grid.Column="4" Text="Project" />
+                  <TextBlock Grid.Column="1" Text="Time" />
+                  <TextBlock Grid.Column="2" Text="Application or site" />
+                  <TextBlock Grid.Column="3" Text="Len." HorizontalAlignment="Right" ToolTip.Tip="Length" />
+                  <TextBlock Grid.Column="4" Text="On" ToolTip.Tip="On-task, for that stretch only: checked on, clear off, a dash unclassified or mixed" />
+                  <TextBlock Grid.Column="5" Text="Project" />
                 </Grid>
                 <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource UiFrameBrush}" BorderThickness="0,1,0,0" Padding="6,3">
                   <TextBlock Text="Project and On-task: that stretch only · Right-click for the app's defaults, every day" Classes="hint" />
                 </Border>
                 <ScrollViewer>
-                  <ItemsControl ItemsSource="{Binding DaySegments}" ItemTemplate="{StaticResource SegmentTemplate}">
+                  <ItemsControl x:Name="SegmentList" ItemsSource="{Binding DaySegments}" ItemTemplate="{StaticResource SegmentTemplate}">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
                         <VirtualizingStackPanel />

@@ -43,6 +43,8 @@ public sealed class SuggestionRow : ObservableObject
     private readonly Action<SuggestionRow, ProjectOption> _chooseProject;
     private ProjectOption _project;
     private bool _isCurrent;
+    private bool _isAtPlayhead;
+    private bool _isPicked;
 
     public SuggestionRow(StoredSuggestion suggestion, ProjectOption project, string rangeText, string lengthText, string evidenceText,
         string screenText, Action<SuggestionRow, ProjectOption> chooseProject, Action<StoredSuggestion> accept, Action<StoredSuggestion> reject)
@@ -87,6 +89,20 @@ public sealed class SuggestionRow : ObservableObject
                 OnPropertyChanged(nameof(ShowsScreen));
             }
         }
+    }
+
+    /// <summary>The stretch the playhead is in: marked with a red arrow.</summary>
+    public bool IsAtPlayhead
+    {
+        get => _isAtPlayhead;
+        set => SetProperty(ref _isAtPlayhead, value);
+    }
+
+    /// <summary>Overlaps the selection: tinted, as the segments inside it are.</summary>
+    public bool IsPicked
+    {
+        get => _isPicked;
+        set => SetProperty(ref _isPicked, value);
     }
 
     public bool ShowsEvidence => IsCurrent && HasEvidenceText;
@@ -326,8 +342,18 @@ public sealed partial class DayReviewViewModel
                 breaks.Count == 0 ? "" : $"{breaks.Count} {(breaks.Count == 1 ? "break" : "breaks")}",
             }.Where(t => t.Length > 0));
         ShowUnsureStep();
+        MarkSelectedSuggestions();
+        MarkPlayheadRows();
         BuildProjectLane();
         TimelineChanged?.Invoke();
+    }
+
+    /// <summary>Tints the stretches that overlap the selection.</summary>
+    private void MarkSelectedSuggestions()
+    {
+        var range = _selection.Range;
+        foreach (var row in SuggestionRows.OfType<SuggestionRow>())
+            row.IsPicked = range is { } r && row.Suggestion.Start < r.End && r.Start < row.Suggestion.End;
     }
 
     private BreakRow BreakRowOf(StoredBreak suggestedBreak)

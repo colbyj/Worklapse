@@ -94,7 +94,10 @@ public partial class DayReviewView : UserControl
                 UpdateView();
             else if (e.PropertyName is nameof(DayReviewViewModel.IsReviewOpen))
                 ShowReview();
+            else if (e.PropertyName is nameof(DayReviewViewModel.PanelTab))
+                Dispatcher.UIThread.Post(ScrollToPlayheadSegment, DispatcherPriority.Loaded);
         };
+        viewModel.PlayheadSegmentChanged += OnPlayheadSegmentChanged;
 
         UpdateTimeline();
         RequestFrames();
@@ -109,6 +112,7 @@ public partial class DayReviewView : UserControl
         _closed = true;
         _viewModel.TimelineChanged -= UpdateTimeline;
         _viewModel.FrameChanged -= RequestFrames;
+        _viewModel.PlayheadSegmentChanged -= OnPlayheadSegmentChanged;
         _renderer.Dispose();
 
         // The bitmaps hold a full-size copy of each monitor; don't leave them to the finalizer.
@@ -226,6 +230,15 @@ public partial class DayReviewView : UserControl
     }
 
     private static DateTime ToDateTime(DateOnly day) => day.ToDateTime(TimeOnly.MinValue);
+
+    private void OnPlayheadSegmentChanged(SegmentRow row) => ScrollToPlayheadSegment();
+
+    /// <summary>Keeps the Segments row the playhead is in scrolled into view.</summary>
+    private void ScrollToPlayheadSegment()
+    {
+        if (_viewModel.DaySegments.FirstOrDefault(r => r.IsAtPlayhead) is { } row)
+            SegmentList.ScrollIntoView(row);
+    }
 
     /// <summary>
     /// Opens Review at the height it last had (its splitter sets it), or folds it to its bar, remembering that height.

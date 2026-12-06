@@ -29,6 +29,7 @@ public abstract partial class ProgramMarksRow : ObservableObject
     private readonly Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption>? _setProject;
     private bool? _onTask;
     private ProjectOption? _project;
+    private bool _isAtPlayhead;
 
     /// <param name="onTask">How the row's time counts now: on-task, off-task, or null when it's unclassified or mixed.</param>
     /// <param name="project">The project over all of the row's time; null when it can't be one choice (partly under one project).</param>
@@ -46,6 +47,13 @@ public abstract partial class ProgramMarksRow : ObservableObject
 
     /// <summary>Null for idle or unrecorded time, which has neither mark.</summary>
     public ProgramKey? Program { get; }
+
+    /// <summary>The row the playhead is in: marked with a red arrow.</summary>
+    public bool IsAtPlayhead
+    {
+        get => _isAtPlayhead;
+        set => SetProperty(ref _isAtPlayhead, value);
+    }
 
     public bool HasProgram => Program is not null;
 
@@ -111,8 +119,29 @@ public sealed class DayAppRow(ProgramKey program, TimeSpan active, IReadOnlyList
     Action<IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>, ProjectOption> setProject)
     : ProgramMarksRow(program, time, onTask, project, markTime, setProject)
 {
+    private TimeSpan? _inSelection;
+
     public string Name => Program!.Value.Name;
     public string ActiveText => DurationText.Of(active);
+
+    /// <summary>Its active time inside the selection; null when it has none there (or nothing is selected).</summary>
+    public TimeSpan? InSelection
+    {
+        get => _inSelection;
+        set
+        {
+            if (SetProperty(ref _inSelection, value))
+            {
+                OnPropertyChanged(nameof(IsPicked));
+                OnPropertyChanged(nameof(SelectionText));
+            }
+        }
+    }
+
+    /// <summary>Used in the selection: its row is tinted, as the segments inside it are.</summary>
+    public bool IsPicked => _inSelection is not null;
+
+    public string SelectionText => _inSelection is { } t ? DurationText.Of(t) : "";
 }
 
 /// <summary>
@@ -396,6 +425,7 @@ public sealed partial class DayReviewViewModel
 
         // The rows pointed at are new ones now; what they reached may have changed.
         _reach.Clear();
+        MarkPlayheadRows();
         SelectionChanged();
         // What has a project changed, so the suggestions may have too.
         RefreshSuggestions();
@@ -514,6 +544,12 @@ public sealed partial class DayReviewViewModel
             row.IsPicked = _selection.Contains(row.From, row.To);
         foreach (var marked in MarkedRanges)
             marked.IsPicked = _selection.Contains(marked.Start, marked.End);
+        var inSelection = _selection.Range is { } selected
+            ? SpanSummary.ByProgram(Captures, selected.Start, selected.End, _maxCaptureLength).ToDictionary(p => p.Program, p => p.Time)
+            : [];
+        foreach (var app in AppRows)
+            app.InSelection = inSelection.TryGetValue(app.Program!.Value, out var time) ? time : null;
+        MarkSelectedSuggestions();
         if (_selection.Range is not { } range)
             return;
 
@@ -590,14 +626,17 @@ public sealed partial class DayReviewViewModel
         Gap(range.End);
     }
 
+    /// <summary>The site, else the app, a capture shows; null for idle or marked for deletion.</summary>
+    private static ProgramKey? ProgramOf(CaptureRecord c) => !c.IsActive || c.PendingDelete ? null
+        : c.Site is { } site ? new ProgramKey(ProgramKind.Site, site)
+        : c.AppName is { } app ? new ProgramKey(ProgramKind.App, app) : null;
+
     /// <summary>A segment from..to of what a capture shows, or of time not recorded (no capture).</summary>
     private SegmentRow Segment(DateTimeOffset from, DateTimeOffset to, CaptureRecord? capture)
     {
         if (capture is not { } c)
             return new SegmentRow(from, to, RangeText(from, to), "Not recorded", null, null, ProjectOf([(from, to)]), null, null);
-        ProgramKey? program = !c.IsActive || c.PendingDelete ? null
-            : c.Site is { } site ? new ProgramKey(ProgramKind.Site, site)
-            : c.AppName is { } app ? new ProgramKey(ProgramKind.App, app) : null;
+        var program = ProgramOf(c);
         var name = c.PendingDelete ? "Marked for deletion" : !c.IsActive ? "Idle" : program?.Name ?? "Unknown";
         var onTask = program is null ? null : TaskOf([(from, to)]);
         return new SegmentRow(from, to, RangeText(from, to), name, program, onTask, ProjectOf([(from, to)]), MarkTimeSoon, SetProjectSoon);

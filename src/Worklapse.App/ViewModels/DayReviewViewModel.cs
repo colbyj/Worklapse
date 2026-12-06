@@ -613,6 +613,7 @@ public sealed partial class DayReviewViewModel : ObservableObject, IDisposable
         if (index < 0 || index >= Captures.Count)
             return;
         Current = index;
+        MarkPlayheadRows();
         UpdateMonitorChoices();
         TimelineChanged?.Invoke();
         FrameChanged?.Invoke();

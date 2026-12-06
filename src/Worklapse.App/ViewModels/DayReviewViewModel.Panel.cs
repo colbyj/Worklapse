@@ -20,6 +20,7 @@ public enum ReachSource
 public sealed partial class DayReviewViewModel
 {
     private readonly Dictionary<ReachSource, IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>> _reach = [];
+    private SegmentRow? _playheadSegment;
 
     // --- the panel ----------------------------------------------------------------------------
 
@@ -86,6 +87,32 @@ public sealed partial class DayReviewViewModel
         if (range is not { } r || r.End <= r.Start)
             return;
         SelectRange(r.Start, r.End);
+    }
+
+    // --- the playhead's row in the lists -------------------------------------------------------
+
+    /// <summary>The Segments row the playhead moved into, for the list to scroll to.</summary>
+    public event Action<SegmentRow>? PlayheadSegmentChanged;
+
+    /// <summary>Marks the row the playhead is in on each list: its segment, its app or site, and its suggested stretch.</summary>
+    private void MarkPlayheadRows()
+    {
+        var capture = Current >= 0 && Current < Captures.Count ? Captures[Current] : null;
+        var program = capture is null ? null : ProgramOf(capture);
+        SegmentRow? segment = null;
+        foreach (var row in DaySegments)
+        {
+            row.IsAtPlayhead = capture is not null && row.From <= capture.Time && capture.Time < row.To;
+            if (row.IsAtPlayhead)
+                segment = row;
+        }
+        foreach (var app in AppRows)
+            app.IsAtPlayhead = program is not null && app.Program == program;
+        foreach (var stretch in SuggestionRows.OfType<SuggestionRow>())
+            stretch.IsAtPlayhead = capture is not null && stretch.Suggestion.Start <= capture.Time && capture.Time < stretch.Suggestion.End;
+        if (segment is not null && segment != _playheadSegment)
+            PlayheadSegmentChanged?.Invoke(segment);
+        _playheadSegment = segment;
     }
 
     // --- rows picked in the day's lists --------------------------------------------------------
