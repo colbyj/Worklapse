@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
+using FluentIcons.Avalonia;
+using FluentIcons.Common;
 using Worklapse.App.Controls;
 using Worklapse.App.ViewModels;
 using Worklapse.Core.History;
@@ -207,19 +209,42 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
 
     /// <summary>The projects to set some time to, each in its colour.</summary>
     /// <param name="except">A project left out (the one being replaced).</param>
-    private List<Control> ProjectItems(Action<long> choose, long? except = null)
+    /// <param name="current">With <paramref name="marks"/>, the project chosen now: ticked, and choosing it again does nothing.</param>
+    /// <param name="marks">Whether the list shows the current choice (each entry leaves room for the tick).</param>
+    private List<Control> ProjectItems(Action<long> choose, long? except = null, long? current = null, bool marks = false)
     {
         var items = new List<Control>();
         foreach (var project in viewModel.AssignableProjects.Where(p => p.Id != except))
         {
             var id = project.Id!.Value;
-            var item = Entry(project.Category.Length > 0 ? $"{project.Name}  ({project.Category})" : project.Name, () => choose(id));
-            item.Icon = ProjectSwatch(project.Brush);
+            var item = Entry(project.Category.Length > 0 ? $"{project.Name}  ({project.Category})" : project.Name,
+                () => { if (!(marks && id == current)) choose(id); });
+            item.Icon = marks ? Ticked(ProjectSwatch(project.Brush), id == current) : ProjectSwatch(project.Brush);
             items.Add(item);
         }
         if (items.Count == 0)
             items.Add(new MenuItem { Header = "No projects yet: add them in Settings → Projects", IsEnabled = false });
         return items;
+    }
+
+    /// <summary>
+    /// A menu entry's icon with room for a tick before it, shown on the current choice. Our own, as Fluent's check mark
+    /// takes the place of the icon (a project's swatch).
+    /// </summary>
+    private static StackPanel Ticked(Control? icon, bool ticked)
+    {
+        var panel = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 4 };
+        panel.Children.Add(new SymbolIcon
+        {
+            Symbol = Symbol.Checkmark, FontSize = 12, Width = 12, Opacity = ticked ? 1 : 0,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        });
+        if (icon is not null)
+        {
+            icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            panel.Children.Add(icon);
+        }
+        return panel;
     }
 
     /// <summary>A project's colour, as a menu entry's icon.</summary>
@@ -277,25 +302,32 @@ internal sealed class DayReviewMenus(DayReviewViewModel viewModel, TimelineContr
         },
     };
 
-    /// <summary>"Mark X on Every Day as ▸ On-task / Off-task / Unclassified": an app's or site's default, all history; its current one is off.</summary>
+    /// <summary>"Mark X on Every Day as ▸ On-task / Off-task / Unclassified": an app's or site's default, all history; its current one is ticked.</summary>
     private MenuItem ClassifyItem(string header, ProgramKey program, bool? current) => new()
     {
         Header = header,
         ItemsSource = new bool?[] { true, false, null }
-            .Select(c => (Control)Entry(DayReviewViewModel.ClassificationName(c), () => viewModel.SetOnTask(program, c), c != current))
+            .Select(c =>
+            {
+                var item = Entry(DayReviewViewModel.ClassificationName(c), () => { if (c != current) viewModel.SetOnTask(program, c); });
+                item.Icon = Ticked(null, c == current);
+                return (Control)item;
+            })
             .ToList(),
     };
 
     /// <summary>
     /// "Link X on Every Day to ▸ projects / None": an app's or site's project link, all history. It decides only for time
-    /// not set to a project by hand or by a window title rule; its current link is left out.
+    /// not set to a project by hand or by a window title rule; its current link (or None) is ticked.
     /// </summary>
     private MenuItem LinkItem(ProgramKey program)
     {
         var current = viewModel.LinkOf(program);
-        var items = ProjectItems(id => viewModel.LinkProgram(program, id), except: current);
+        var items = ProjectItems(id => viewModel.LinkProgram(program, id), current: current, marks: true);
         items.Add(new Separator());
-        items.Add(Entry("None", () => viewModel.LinkProgram(program, null), current is not null));
+        var none = Entry("None", () => { if (current is not null) viewModel.LinkProgram(program, null); });
+        none.Icon = Ticked(null, current is null);
+        items.Add(none);
         var item = new MenuItem { Header = $"Link {program.Name} on Every Day to", ItemsSource = items };
         ToolTip.SetTip(item, $"Every day, {program.Name}'s time that isn't already set to a project (by hand or by a window title rule)");
         return item;
