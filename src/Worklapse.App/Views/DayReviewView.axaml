@@ -558,7 +558,7 @@
                 <ScrollViewer>
                   <ItemsControl x:Name="SuggestionList" ItemsSource="{Binding SuggestionRows}">
                     <ItemsControl.DataTemplates>
-                      <!-- A project with open stretches: Accept and Reject take them all. -->
+                      <!-- A project with open stretches: Accept Sure takes the ones it's sure of, Accept All takes them all (each stretch is rejected on its own row). -->
                       <DataTemplate DataType="vm:SuggestionGroupRow">
                         <Border Classes="row suggestion" Classes.first="{Binding IsFirst}" Background="Transparent" Tag="row"
                                 PointerEntered="OnReachEnter" PointerExited="OnReachExit" Padding="0,3">
@@ -571,10 +571,10 @@
                             </StackPanel>
                             <TextBlock Grid.Column="1" Text="{Binding LengthText}" Classes="strong" HorizontalAlignment="Right" Margin="4,0" />
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" Margin="4,0,6,0">
-                              <Button Content="Accept" Command="{Binding Accept}" MinWidth="0" MinHeight="0" Padding="10,1"
+                              <Button Content="Accept Sure" Command="{Binding AcceptSure}" MinWidth="0" MinHeight="0" Padding="10,1"
+                                      ToolTip.Tip="{Binding Name, StringFormat='Accept the sure {0} stretches; the unsure ones stay'}" />
+                              <Button Content="Accept All" Command="{Binding AcceptAll}" MinWidth="0" MinHeight="0" Padding="10,1"
                                       ToolTip.Tip="{Binding Name, StringFormat='Accept every {0} stretch'}" />
-                              <Button Content="Reject" Command="{Binding Reject}" MinWidth="0" MinHeight="0" Padding="10,1"
-                                      ToolTip.Tip="{Binding Name, StringFormat='Reject every {0} stretch'}" />
                             </StackPanel>
                           </Grid>
                         </Border>

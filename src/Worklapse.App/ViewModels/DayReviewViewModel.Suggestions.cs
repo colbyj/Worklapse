@@ -12,9 +12,12 @@ using Worklapse.Core.Suggestions;
 
 namespace Worklapse.App.ViewModels;
 
-/// <summary>A project's open stretches on the Suggestions tab, with Accept and Reject for all of them.</summary>
+/// <summary>
+/// A project's open stretches on the Suggestions tab, with Accept Sure (the ones the classifier is sure of) and Accept All.
+/// There's no Reject for the lot: one click shouldn't throw away every stretch; each is rejected on its own row.
+/// </summary>
 public sealed class SuggestionGroupRow(string name, IBrush brush, IBrush tint, string countText, string lengthText, bool isFirst,
-    IReadOnlyList<StoredSuggestion> stretches, Action<IReadOnlyList<StoredSuggestion>> accept, Action<IReadOnlyList<StoredSuggestion>> reject)
+    IReadOnlyList<StoredSuggestion> stretches, Action<IReadOnlyList<StoredSuggestion>> accept)
 {
     public string Name { get; } = name;
     public IBrush Brush { get; } = brush;
@@ -23,8 +26,9 @@ public sealed class SuggestionGroupRow(string name, IBrush brush, IBrush tint, s
     public string LengthText { get; } = lengthText;
     public bool IsFirst { get; } = isFirst;
     public IReadOnlyList<StoredSuggestion> Stretches { get; } = stretches;
-    public IRelayCommand Accept { get; } = new RelayCommand(() => accept(stretches));
-    public IRelayCommand Reject { get; } = new RelayCommand(() => reject(stretches));
+    public IRelayCommand AcceptAll { get; } = new RelayCommand(() => accept(stretches));
+    public IRelayCommand AcceptSure { get; } = new RelayCommand(() => accept(stretches.Where(s => !s.IsUnsure).ToList()),
+        () => stretches.Any(s => !s.IsUnsure));
 }
 
 /// <summary>
@@ -298,7 +302,7 @@ public sealed partial class DayReviewViewModel
             adds += groupAdds;
             SuggestionRows.Add(new SuggestionGroupRow(NameOf(group.Project), BrushOf(group.Project), TintOf(group.Project),
                 group.Stretches.Count == 1 ? "1 stretch" : $"{group.Stretches.Count} stretches", ProjectTimes.Hm(groupAdds),
-                SuggestionRows.Count == 0, group.Stretches, AcceptGroup, RejectGroup));
+                SuggestionRows.Count == 0, group.Stretches, AcceptGroup));
             foreach (var stretch in group.Stretches)
             {
                 // The words pointed to the project computed; once another is chosen they'd only mislead.
@@ -465,9 +469,6 @@ public sealed partial class DayReviewViewModel
     /// <summary>Accepts a project's open stretches, from its row on the Suggestions tab.</summary>
     private void AcceptGroup(IReadOnlyList<StoredSuggestion> stretches) =>
         Edit(SeveralText("Accept", stretches), () => AcceptSuggestions(stretches));
-
-    private void RejectGroup(IReadOnlyList<StoredSuggestion> stretches) =>
-        Edit(SeveralText("Reject", stretches), () => RejectSuggestions(stretches));
 
     /// <summary>"Accept 3 Suggestions: Presayo", for a project's stretches decided together.</summary>
     private string SeveralText(string verb, IReadOnlyList<StoredSuggestion> stretches) =>
