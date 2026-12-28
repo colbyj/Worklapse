@@ -1,9 +1,10 @@
 using Avalonia.Media;
+using Windsock;
 
 namespace Worklapse.App.Theming;
 
 /// <summary>
-/// Brushes that code draws with or hands to views (the timeline, the status dots). <see cref="ThemeManager"/>
+/// Brushes that code draws with or hands to views (the timeline, the status dots). <see cref="App"/>
 /// recolours these same instances when the OS theme changes, so whatever holds them follows.
 /// </summary>
 public static class AppBrushes

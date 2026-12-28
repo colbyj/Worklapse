@@ -40,6 +40,8 @@
     <PackageReference Include="Dapper.AOT" />
     <PackageReference Include="FluentIcons.Avalonia" />
     <PackageReference Include="Velopack" />
+    <PackageReference Include="Windsock.Avalonia" />
+    <PackageReference Include="Windsock.Avalonia.ColorPicker" />
   </ItemGroup>
 
   <ItemGroup>

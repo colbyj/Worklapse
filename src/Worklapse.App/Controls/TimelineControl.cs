@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Windsock;
 using Worklapse.App.Theming;
 
 namespace Worklapse.App.Controls;

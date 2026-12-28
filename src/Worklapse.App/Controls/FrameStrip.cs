@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
+using Windsock;
 using Worklapse.App.Theming;
 
 namespace Worklapse.App.Controls;

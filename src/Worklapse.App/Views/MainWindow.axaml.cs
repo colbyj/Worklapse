@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
+using Windsock;
 using Worklapse.App.Theming;
 using Worklapse.App.ViewModels;
 using Worklapse.Core.Settings;

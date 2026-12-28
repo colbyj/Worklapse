@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Windsock;
 using Worklapse.App.Host;
 using Worklapse.App.Theming;
 using Worklapse.App.ViewModels;
@@ -59,11 +60,27 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        // The desktop's own UI font size: 9 pt Segoe UI on Windows (the resources' 12 px), 10 pt Noto Sans on KDE.
-        if (!OperatingSystem.IsWindows())
-            Resources["ControlContentThemeFontSize"] = 13.0;
+        // First, so that the controls that redraw on the same event find these brushes already recoloured.
+        ThemeManager.Changed += () => AppBrushes.Apply(ThemeManager.Current);
         ThemeManager.Start(this);
     }
+
+    /// <summary>The look chosen in the settings. Both projects' enums name the same choices.</summary>
+    private static void UseTheme(WorklapseSettings settings) =>
+        ThemeManager.Use(
+            settings.ThemeStyle switch
+            {
+                Core.Settings.ThemeStyle.Windows => Windsock.ThemeStyle.Windows,
+                Core.Settings.ThemeStyle.Kde => Windsock.ThemeStyle.Kde,
+                Core.Settings.ThemeStyle.Gtk => Windsock.ThemeStyle.Gtk,
+                _ => Windsock.ThemeStyle.Automatic,
+            },
+            settings.ThemeMode switch
+            {
+                Core.Settings.ThemeMode.Light => Windsock.ThemeMode.Light,
+                Core.Settings.ThemeMode.Dark => Windsock.ThemeMode.Dark,
+                _ => Windsock.ThemeMode.Automatic,
+            });
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -145,10 +162,10 @@ public partial class App : Application
         _host = host;
 
         var settings = _settings;
-        ThemeManager.Use(settings.Current);
+        UseTheme(settings.Current);
         settings.Changed += (_, current) => Dispatcher.UIThread.Post(() =>
         {
-            ThemeManager.Use(current);
+            UseTheme(current);
             _recording?.Refresh();
         });
         // The host reads them again (the recorder and the rest use them).

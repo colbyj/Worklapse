@@ -41,7 +41,7 @@ public partial class DayReviewView : UserControl
     private double _exportLabelWidth;                  // what showing the Export buttons' labels adds to the tool bar
     private double _reviewHeight = 320;                // Review's height while open, set by its splitter
 
-    /// <summary>The gap between a tool button's icon and label (Breeze.axaml).</summary>
+    /// <summary>The gap between a tool button's icon and label (Windsock's Breeze.axaml).</summary>
     private const double ToolButtonSpacing = 5;
 
     // Needed by the XAML loader; the app always uses the other constructor.

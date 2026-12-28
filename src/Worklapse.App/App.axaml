@@ -1,19 +1,10 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:windsock="using:Windsock"
              x:Class="Worklapse.App.App">
-  <Application.Resources>
-    <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://Worklapse/Styles/BreezeResources.axaml" />
-        <ResourceInclude Source="avares://Worklapse/Styles/BreezeControls.axaml" />
-      </ResourceDictionary.MergedDictionaries>
-    </ResourceDictionary>
-  </Application.Resources>
-
   <Application.Styles>
-    <!-- Fluent's control templates in their compact density. The colours they read come from Styles/BreezeResources.axaml,
-         recoloured to match the OS by Theming/ThemeManager, which also picks Fluent's light or dark variant for the rest. -->
-    <FluentTheme DensityStyle="Compact" />
-    <StyleInclude Source="avares://Worklapse/Styles/Breeze.axaml" />
+    <!-- The shared theme (the Windsock.Avalonia package): Fluent's control templates in Breeze's style, coloured to match the OS. -->
+    <windsock:WindsockTheme />
+    <windsock:WindsockColorPickerTheme />
   </Application.Styles>
 </Application>

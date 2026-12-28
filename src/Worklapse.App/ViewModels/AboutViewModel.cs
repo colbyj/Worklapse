@@ -40,6 +40,7 @@ public sealed class AboutViewModel(UpdatesViewModel updates)
         new("Dapper and Dapper.AOT", "Apache-2.0"),
         new("CommunityToolkit.Mvvm", "MIT"),
         new("FluentIcons and Fluent UI System Icons", "MIT"),
+        new("Windsock.Avalonia", "MIT"),
         new("Tmds.DBus.Protocol", "MIT"),
         new("MicroCom.Runtime", "MIT"),
         new("Velopack", "MIT"),

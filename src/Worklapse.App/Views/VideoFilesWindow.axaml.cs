@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Windsock;
 using Worklapse.App.Controls;
 using Worklapse.App.Playback;
 using Worklapse.App.Theming;

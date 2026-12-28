@@ -17,6 +17,8 @@
     <!-- The version Avalonia.FreeDesktop uses, so the app carries one copy. -->
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageVersion Include="Velopack" Version="1.2.0" />
+    <PackageVersion Include="Windsock.Avalonia" Version="12.0.0" />
+    <PackageVersion Include="Windsock.Avalonia.ColorPicker" Version="12.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
